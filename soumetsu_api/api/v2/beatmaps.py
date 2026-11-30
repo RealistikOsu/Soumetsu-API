@@ -400,7 +400,7 @@ async def get_player_beatmap_scores(
             limit=limit,
             viewer=ctx.session,
             dodge_the_beat=beatmap.dodge_the_beat,
-        )
+        ),
     )
 
     return response.create([_score_response(s) for s in result])
