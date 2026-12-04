@@ -40,6 +40,8 @@ def lazer_score_row_to_data(row: dict) -> dict:
         "full_combo": counts["count_misses"] == 0,
         "mods": lazer.legacy_mod_bits(mods),
         "playback_rate": lazer.playback_rate(mods),
+        # The bits lose lazer-only mods and their settings, like DA's values.
+        "mods_json": mods,
         "accuracy": float(row["accuracy"]) * 100,
         "pp": float(row["pp"]),
         "completed": 3 if row.pop("passed") else 0,

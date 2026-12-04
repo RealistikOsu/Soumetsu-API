@@ -11,6 +11,7 @@ from soumetsu_api.resources import scores
 from soumetsu_api.resources.leaderboard import _build_leaderboard_key
 from soumetsu_api.services import scores as scores_service
 from soumetsu_api.utilities.grades import stable_grade
+from soumetsu_api.utilities.mods import Mod
 from soumetsu_api.utilities.mods import OsuMods
 from tests.conftest import MockContext
 from tests.conftest import MockMySQLAdapter
@@ -52,6 +53,18 @@ def test_lazer_row_becomes_score_data() -> None:
     assert score.playback_rate == 1.3
     assert score.completed == 3
     assert score.has_replay is True
+
+
+def test_lazer_row_keeps_its_mod_settings() -> None:
+    row = {
+        **LAZER_ROW,
+        "lazer_mods": '[{"acronym": "DA", "settings": {"approach_rate": 11}}]',
+    }
+
+    score = scores.ScoreData(**scores.lazer_score_row_to_data(row))
+
+    assert score.mods == 0
+    assert score.mods_json == [Mod(acronym="DA", settings={"approach_rate": 11})]
 
 
 def test_failed_lazer_row_is_not_completed() -> None:
