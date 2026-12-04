@@ -19,21 +19,6 @@ class TestLegacyModBits:
         assert lazer.legacy_mod_bits('[{"acronym": "HR"}]') == OsuMods.HR
 
 
-class TestPlaybackRate:
-    def test_no_rate_mod_is_normal_speed(self) -> None:
-        assert lazer.playback_rate([{"acronym": "HD"}]) == 1.0
-
-    def test_default_rates(self) -> None:
-        assert lazer.playback_rate([{"acronym": "DT"}]) == 1.5
-        assert lazer.playback_rate([{"acronym": "NC"}]) == 1.5
-        assert lazer.playback_rate([{"acronym": "HT"}]) == 0.75
-
-    def test_custom_speed_change_wins(self) -> None:
-        mods = [{"acronym": "DT", "settings": {"speed_change": 1.25}}]
-
-        assert lazer.playback_rate(mods) == 1.25
-
-
 class TestLegacyCounts:
     def test_osu(self) -> None:
         counts = lazer.legacy_counts(0, {"great": 400, "ok": 12, "meh": 3, "miss": 2})

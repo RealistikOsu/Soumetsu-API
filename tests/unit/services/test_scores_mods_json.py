@@ -28,7 +28,6 @@ SCORE = dict(
     accuracy=100.0,
     pp=1.0,
     playtime=1,
-    playback_rate=1.3,
     mods_json=STORED,
 )
 BEATMAP = dict(beatmap_id=3, beatmapset_id=4, song_name="s", difficulty=5.0, ranked=2)

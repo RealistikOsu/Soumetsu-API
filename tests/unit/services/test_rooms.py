@@ -416,7 +416,6 @@ def stable_row(user_id: int, **overrides: int | float | str) -> StableLadderData
         "accuracy": 98.7654,
         "max_combo": 300,
         "mods": 0,
-        "playback_rate": 1.0,
         "count_300": 95,
         "count_100": 5,
         "count_50": 0,
@@ -451,12 +450,20 @@ def test_shape_stable_scores() -> None:
 
 
 def test_stable_mods_use_the_shared_conversion() -> None:
-    [score] = rooms.shape_stable_scores(
-        [stable_row(1, mods=8, playback_rate=1.0)], ruleset=0, offset=0
-    )
+    [score] = rooms.shape_stable_scores([stable_row(1, mods=8)], ruleset=0, offset=0)
 
     assert score.mods == [Mod("CL", {}), Mod("HD", {})]
     assert score.grade == "SH"
+
+
+def test_stable_scores_show_the_stored_mod_list() -> None:
+    stored = '[{"acronym": "DT", "settings": {"speed_change": 1.2}}]'
+
+    [score] = rooms.shape_stable_scores(
+        [stable_row(1, mods=64, mods_json=stored)], ruleset=0, offset=0
+    )
+
+    assert score.mods == [Mod("DT", {"speed_change": 1.2})]
 
 
 def test_stable_queries_are_no_mod_only() -> None:
@@ -469,7 +476,7 @@ def test_stable_queries_are_no_mod_only() -> None:
 def test_a_freemod_challenge_takes_every_mod_from_every_board() -> None:
     plays = _stable_plays(True, True)
 
-    assert "s.mods" not in plays.replace("s.max_combo, s.mods,", "")
+    assert "s.mods" not in plays.replace("s.max_combo, s.mods, s.mods_json,", "")
     assert all(
         table in plays for table in ("scores s", "scores_relax s", "scores_ap s")
     )

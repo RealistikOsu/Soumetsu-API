@@ -270,7 +270,6 @@ STABLE_ROW = {
     "completed": 3,
     "accuracy": 98.5,
     "pp": 410.25,
-    "playback_rate": 1.5,
     "mods_json": None,
     "beatmap_id": 7,
     "beatmap_set_id": 70,
@@ -305,10 +304,12 @@ def test_stable_detail_row_matches_the_lazer_shape() -> None:
     assert detail.mods[1]["settings"] is None
 
 
-def test_stable_detail_has_no_speed_settings_at_normal_rate() -> None:
-    detail = scores.stable_detail_row_to_data({**STABLE_ROW, "playback_rate": 1.0}, 0)
+def test_stable_detail_shows_a_stored_custom_speed() -> None:
+    stored = '[{"acronym": "DT", "settings": {"speed_change": 1.2}}]'
 
-    assert detail.mods[2] == {"acronym": "DT", "settings": None}
+    detail = scores.stable_detail_row_to_data({**STABLE_ROW, "mods_json": stored}, 0)
+
+    assert detail.mods == [{"acronym": "DT", "settings": {"speed_change": 1.2}}]
 
 
 def test_stable_detail_replay_only_for_best_scores() -> None:
@@ -484,7 +485,6 @@ BOARD_ROW = {
     "accuracy": 3.2,
     "pp": 0.0,
     "playtime": 90_000,
-    "playback_rate": 1.3,
     "mods_json": '[{"acronym": "DT", "settings": {"speed_change": 1.3}}]',
     "player_db_id": 9,
     "username": "bob",
@@ -541,7 +541,6 @@ class TestDodgeTheBeatGrade:
         "score": 0,
         "max_combo": 0,
         "pp": 0.0,
-        "playback_rate": 1.0,
         "mods_json": None,
         "submitted_at": 1_700_000_000,
         "beatmap_md5": "d" * 32,

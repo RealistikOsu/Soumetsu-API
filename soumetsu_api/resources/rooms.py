@@ -1,14 +1,17 @@
 from __future__ import annotations
 
+import json
 from datetime import date
 from datetime import datetime
 
 from pydantic import BaseModel
+from pydantic import field_validator
 
 from soumetsu_api.adapters.mysql import ImplementsMySQL
 from soumetsu_api.resources.ranked_play import RoundBeatmapData
 from soumetsu_api.resources.ranked_play import id_placeholders
 from soumetsu_api.resources.ranked_play import stars_for
+from soumetsu_api.utilities.mods import Mod
 
 STATUS_FILTERS = {
     "active": "ended_at IS NULL",
@@ -82,7 +85,7 @@ class StableLadderData(BaseModel):
     accuracy: float
     max_combo: int
     mods: int
-    playback_rate: float
+    mods_json: list[Mod] | None = None
     count_300: int
     count_100: int
     count_50: int
@@ -90,6 +93,12 @@ class StableLadderData(BaseModel):
     count_gekis: int
     count_misses: int
     plays: int
+
+    @field_validator("mods_json", mode="before")
+    @classmethod
+    def _decode_mods_json(cls, value: object) -> object:
+        # The driver returns a JSON column as text.
+        return json.loads(value) if isinstance(value, (str, bytes)) else value
 
 
 class PercentileData(BaseModel):
@@ -117,7 +126,7 @@ class CountData(BaseModel):
 
 
 _PLAY_COLUMNS = (
-    "s.id, s.userid, s.score, s.accuracy, s.max_combo, s.mods, s.playback_rate, "
+    "s.id, s.userid, s.score, s.accuracy, s.max_combo, s.mods, s.mods_json, "
     "s.`300_count`, s.`100_count`, s.`50_count`, s.katus_count, s.gekis_count, "
     "s.misses_count, s.time, s.completed"
 )
@@ -374,13 +383,13 @@ class RoomsRepository:
     ) -> list[StableLadderData]:
         rows = await self._mysql.fetch_all(
             f"""SELECT r.userid AS user_id, u.username, u.country, r.score, r.accuracy,
-                      r.max_combo, r.mods, r.playback_rate,
+                      r.max_combo, r.mods, r.mods_json,
                       r.`300_count` AS count_300, r.`100_count` AS count_100,
                       r.`50_count` AS count_50, r.katus_count AS count_katus,
                       r.gekis_count AS count_gekis, r.misses_count AS count_misses,
                       r.plays
                FROM (SELECT s.userid, s.score, s.accuracy, s.max_combo, s.mods,
-                            s.playback_rate, s.`300_count`, s.`100_count`, s.`50_count`,
+                            s.mods_json, s.`300_count`, s.`100_count`, s.`50_count`,
                             s.katus_count, s.gekis_count, s.misses_count, s.time,
                             s.completed,
                             ROW_NUMBER() OVER (

@@ -276,7 +276,7 @@ def shape_stable_scores(
             ),
             mods=[
                 Mod(acronym=mod.acronym, settings=mod.settings or {})
-                for mod in mods_from_score(row.mods, row.playback_rate)
+                for mod in mods_from_score(row.mods, row.mods_json)
             ],
         )
         for position, row in enumerate(ladder, start=1)

@@ -17,19 +17,6 @@ def legacy_mod_bits(raw_mods: str | list[dict[str, Any]]) -> int:
     return sum(_MOD_BITS.get(mod["acronym"], 0) for mod in _mods(raw_mods))
 
 
-def playback_rate(raw_mods: str | list[dict[str, Any]]) -> float:
-    defaults = {"DT": 1.5, "NC": 1.5, "HT": 0.75, "DC": 0.75}
-    for mod in _mods(raw_mods):
-        if mod["acronym"] in defaults:
-            return float(
-                (mod.get("settings") or {}).get(
-                    "speed_change", defaults[mod["acronym"]]
-                )
-            )
-
-    return 1.0
-
-
 def legacy_counts(
     ruleset_id: int, raw_statistics: str | dict[str, int]
 ) -> dict[str, int]:

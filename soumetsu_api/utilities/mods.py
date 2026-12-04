@@ -76,6 +76,7 @@ MOD_ACRONYMS: tuple[str, ...] = (
 
 
 _SPEED_CHANGE_ACRONYMS = frozenset({"DT", "HT", "NC"})
+_DEFAULT_RATES = {"DT": 1.5, "NC": 1.5, "HT": 0.75, "DC": 0.75}
 
 
 class Mod(BaseModel):
@@ -83,7 +84,19 @@ class Mod(BaseModel):
     settings: dict[str, Any] | None = None
 
 
-def mods_from_score(mods: int, playback_rate: float, mods_json: list[Mod] | None = None) -> list[Mod]:
+def score_rate(mods: int, mods_json: list[Mod] | None = None) -> float:
+    """The speed a score was played at, which only its mod list can set apart from what the bits mean."""
+    if mods_json is None:
+        mods_json = [Mod(acronym=acronym) for i, acronym in enumerate(MOD_ACRONYMS) if mods & (1 << i)]
+
+    for mod in mods_json:
+        if mod.acronym in _DEFAULT_RATES:
+            return float((mod.settings or {}).get("speed_change", _DEFAULT_RATES[mod.acronym]))
+
+    return 1.0
+
+
+def mods_from_score(mods: int, mods_json: list[Mod] | None = None) -> list[Mod]:
     # A score the patcher submitted with its own mod list is shown as it was sent.
     if mods_json is not None:
         return mods_json
@@ -95,7 +108,7 @@ def mods_from_score(mods: int, playback_rate: float, mods_json: list[Mod] | None
     if mods & OsuMods.NC:
         mods &= ~int(OsuMods.DT)
 
-    speed_change = round(playback_rate, 2)
+    speed_change = score_rate(mods)
 
     for i, acronym in enumerate(MOD_ACRONYMS):
         if not (mods & (1 << i)):

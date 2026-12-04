@@ -32,7 +32,6 @@ SCORE_ROW = {
     "accuracy": 100.0,
     "pp": 400.0,
     "playtime": 120,
-    "playback_rate": 1.0,
 }
 
 

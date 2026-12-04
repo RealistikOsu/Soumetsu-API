@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 
 from pydantic import BaseModel
+from pydantic import computed_field
 from pydantic import field_validator
 
 from soumetsu_api.adapters.mysql import ImplementsMySQL
@@ -10,6 +11,7 @@ from soumetsu_api.constants import get_mode_suffix
 from soumetsu_api.constants import get_stats_table
 from soumetsu_api.resources.scores import SCORE_TABLES
 from soumetsu_api.utilities.mods import Mod
+from soumetsu_api.utilities.mods import score_rate
 
 CLAN_PERM_MEMBER = 1
 CLAN_PERM_OWNER = 8
@@ -55,7 +57,6 @@ class ClanTopScore(BaseModel):
     mods: int
     accuracy: float
     pp: float
-    playback_rate: float
     mods_json: list[Mod] | None = None
 
     @field_validator("mods_json", mode="before")
@@ -63,6 +64,12 @@ class ClanTopScore(BaseModel):
     def _decode_mods_json(cls, value: object) -> object:
         # The driver returns a JSON column as text.
         return json.loads(value) if isinstance(value, (str, bytes)) else value
+
+    @computed_field
+    @property
+    def playback_rate(self) -> float:
+        return score_rate(self.mods, self.mods_json)
+
     beatmap_id: int
     beatmapset_id: int
     song_name: str
@@ -388,7 +395,7 @@ class ClansRepository:
 
         query = f"""
             SELECT s.id, s.userid as player_id, s.score, s.max_combo,
-                   s.full_combo, s.mods, s.accuracy, s.pp, s.playback_rate, s.mods_json,
+                   s.full_combo, s.mods, s.accuracy, s.pp, s.mods_json,
                    b.beatmap_id, b.beatmapset_id, b.song_name,
                    b.{diff_col} as difficulty, b.ranked,
                    u.username

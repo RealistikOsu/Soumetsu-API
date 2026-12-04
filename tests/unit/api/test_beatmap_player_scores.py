@@ -69,7 +69,6 @@ SCORE_ROW = {
     "accuracy": 98.5,
     "pp": 250.0,
     "playtime": 90_000,
-    "playback_rate": 1.0,
     "mods_json": None,
     "player_db_id": 9,
     "username": "bob",

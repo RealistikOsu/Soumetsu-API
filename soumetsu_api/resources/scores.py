@@ -5,6 +5,7 @@ import time as time_module
 
 from pydantic import BaseModel
 from pydantic import TypeAdapter
+from pydantic import computed_field
 from pydantic import field_validator
 
 from soumetsu_api.adapters.mysql import ImplementsMySQL
@@ -14,6 +15,7 @@ from soumetsu_api.utilities import lazer
 from soumetsu_api.utilities.grades import stable_grade
 from soumetsu_api.utilities.mods import Mod
 from soumetsu_api.utilities.mods import mods_from_score
+from soumetsu_api.utilities.mods import score_rate
 
 SCORE_TABLES = ["scores", "scores_relax", "scores_ap"]
 DIFFICULTY_COLUMNS = [
@@ -39,7 +41,6 @@ def lazer_score_row_to_data(row: dict) -> dict:
         **counts,
         "full_combo": counts["count_misses"] == 0,
         "mods": lazer.legacy_mod_bits(mods),
-        "playback_rate": lazer.playback_rate(mods),
         # The bits lose lazer-only mods and their settings, like DA's values.
         "mods_json": mods,
         "accuracy": float(row["accuracy"]) * 100,
@@ -75,7 +76,6 @@ class ScoreData(BaseModel):
     accuracy: float
     pp: float
     playtime: int
-    playback_rate: float
     # The patcher's own mod list, when the score came with one.
     mods_json: list[Mod] | None = None
     # Only lazer rows know this; stable scores keep a replay by their completed flag instead.
@@ -86,6 +86,11 @@ class ScoreData(BaseModel):
     def _decode_mods_json(cls, value: object) -> object:
         # The driver returns a JSON column as text.
         return json.loads(value) if isinstance(value, (str, bytes)) else value
+
+    @computed_field
+    @property
+    def playback_rate(self) -> float:
+        return score_rate(self.mods, self.mods_json)
 
 
 class ScoreWithBeatmap(ScoreData):
@@ -258,15 +263,14 @@ def stable_detail_row_to_data(row: dict, custom_mode: int) -> LazerScoreDetailDa
             ranked=row["beatmap_ranked"],
         )
 
-    rate = float(row["playback_rate"])
     if row["mods_json"] is not None:
         mods = [mod.model_dump() for mod in _MODS.validate_json(row["mods_json"])]
     else:
         mods = []
-        for mod in mods_from_score(row["mods"], rate):
+        for mod in mods_from_score(row["mods"]):
             settings = mod.settings
             if settings is not None:
-                settings = {"speed_change": round(rate, 2)} if rate != 1 else None
+                settings = {"speed_change": settings["speed_change"]}
             mods.append({"acronym": mod.acronym, "settings": settings})
 
     return LazerScoreDetailData(
@@ -335,7 +339,6 @@ def stable_board_row_to_score(row: dict) -> ScoreWithPlayer:
         accuracy=row["accuracy"],
         pp=row["pp"],
         playtime=row["playtime"],
-        playback_rate=row["playback_rate"],
         mods_json=row["mods_json"],
         player=ScorePlayer(
             player_id=row["player_db_id"],
@@ -373,7 +376,7 @@ class ScoresRepository:
                    100_count as count_100, 50_count as count_50,
                    katus_count as count_katus, gekis_count as count_gekis,
                    misses_count as count_misses, time as submitted_at, play_mode,
-                   completed, accuracy, pp, playtime, playback_rate, mods_json
+                   completed, accuracy, pp, playtime, mods_json
             FROM {table}
             WHERE id = :score_id
         """
@@ -424,7 +427,7 @@ class ScoresRepository:
                        s.50_count AS count_50, s.katus_count AS count_katus,
                        s.gekis_count AS count_gekis, s.misses_count AS count_misses,
                        s.time AS submitted_at, s.play_mode, s.completed, s.accuracy,
-                       s.pp, s.playback_rate, s.mods_json,
+                       s.pp, s.mods_json,
                        u.username, u.country, u.privileges, u.latest_activity,
                        b.beatmap_id, b.beatmapset_id AS beatmap_set_id, b.song_name,
                        b.mode AS beatmap_mode, b.ranked AS beatmap_ranked,
@@ -500,7 +503,7 @@ class ScoresRepository:
                    s.100_count as count_100, s.50_count as count_50,
                    s.katus_count as count_katus, s.gekis_count as count_gekis,
                    s.misses_count as count_misses, s.time as submitted_at, s.play_mode,
-                   s.completed, s.accuracy, s.pp, s.playtime, s.playback_rate, s.mods_json,
+                   s.completed, s.accuracy, s.pp, s.playtime, s.mods_json,
                    b.beatmap_id, b.beatmapset_id, b.song_name, b.ranked,
                    CASE s.play_mode
                        WHEN 0 THEN b.difficulty_std
@@ -541,7 +544,7 @@ class ScoresRepository:
                    s.100_count as count_100, s.50_count as count_50,
                    s.katus_count as count_katus, s.gekis_count as count_gekis,
                    s.misses_count as count_misses, s.time as submitted_at, s.play_mode,
-                   s.completed, s.accuracy, s.pp, s.playtime, s.playback_rate, s.mods_json,
+                   s.completed, s.accuracy, s.pp, s.playtime, s.mods_json,
                    b.beatmap_id, b.beatmapset_id, b.song_name,
                    b.{diff_col} as difficulty, b.ranked
             FROM {table} s
@@ -743,7 +746,7 @@ class ScoresRepository:
                        s.100_count as count_100, s.50_count as count_50,
                        s.katus_count as count_katus, s.gekis_count as count_gekis,
                        s.misses_count as count_misses, s.time as submitted_at, s.play_mode,
-                       s.completed, s.accuracy, s.pp, s.playtime, s.playback_rate, s.mods_json,
+                       s.completed, s.accuracy, s.pp, s.playtime, s.mods_json,
                        u.id as player_db_id, u.username, u.country
                 FROM {table} s
                 INNER JOIN users u ON s.userid = u.id
@@ -840,7 +843,7 @@ class ScoresRepository:
                    s.100_count as count_100, s.50_count as count_50,
                    s.katus_count as count_katus, s.gekis_count as count_gekis,
                    s.misses_count as count_misses, s.time as submitted_at, s.play_mode,
-                   s.completed, s.accuracy, s.pp, s.playtime, s.playback_rate, s.mods_json,
+                   s.completed, s.accuracy, s.pp, s.playtime, s.mods_json,
                    b.beatmap_id, b.beatmapset_id, b.song_name,
                    b.{diff_col} as difficulty, b.ranked
             FROM {table} s
@@ -887,7 +890,7 @@ class ScoresRepository:
                    s.100_count as count_100, s.50_count as count_50,
                    s.katus_count as count_katus, s.gekis_count as count_gekis,
                    s.misses_count as count_misses, s.time as submitted_at, s.play_mode,
-                   s.completed, s.accuracy, s.pp, s.playtime, s.playback_rate, s.mods_json,
+                   s.completed, s.accuracy, s.pp, s.playtime, s.mods_json,
                    b.beatmap_id, b.beatmapset_id, b.song_name,
                    b.{diff_col} as difficulty, b.ranked
             FROM first_places f
@@ -936,7 +939,7 @@ class ScoresRepository:
                    s.100_count as count_100, s.50_count as count_50,
                    s.katus_count as count_katus, s.gekis_count as count_gekis,
                    s.misses_count as count_misses, s.time as submitted_at, s.play_mode,
-                   s.completed, s.accuracy, s.pp, s.playtime, s.playback_rate, s.mods_json,
+                   s.completed, s.accuracy, s.pp, s.playtime, s.mods_json,
                    b.beatmap_id, b.beatmapset_id, b.song_name,
                    b.{diff_col} as difficulty, b.ranked
             FROM user_pinned p
@@ -1011,7 +1014,7 @@ class ScoresRepository:
                    s.100_count as count_100, s.50_count as count_50,
                    s.katus_count as count_katus, s.gekis_count as count_gekis,
                    s.misses_count as count_misses, s.time as submitted_at, s.play_mode,
-                   s.completed, s.accuracy, s.pp, s.playtime, s.playback_rate, s.mods_json,
+                   s.completed, s.accuracy, s.pp, s.playtime, s.mods_json,
                    b.beatmap_id, b.beatmapset_id, b.song_name,
                    b.{diff_col} as difficulty, b.ranked,
                    u.username
@@ -1063,7 +1066,7 @@ class ScoresRepository:
                             s.100_count as count_100, s.50_count as count_50,
                             s.katus_count as count_katus, s.gekis_count as count_gekis,
                             s.misses_count as count_misses, s.time as submitted_at, s.play_mode,
-                            s.completed, s.accuracy, s.pp, s.playtime, s.playback_rate, s.mods_json,
+                            s.completed, s.accuracy, s.pp, s.playtime, s.mods_json,
                             b.beatmap_id, b.beatmapset_id, b.song_name,
                             b.{diff_col} as difficulty, b.ranked,
                             u.username, {custom_mode} as custom_mode
@@ -1111,7 +1114,7 @@ class ScoresRepository:
                    s.100_count as count_100, s.50_count as count_50,
                    s.katus_count as count_katus, s.gekis_count as count_gekis,
                    s.misses_count as count_misses, s.time as submitted_at, s.play_mode,
-                   s.completed, s.accuracy, s.pp, s.playtime, s.playback_rate, s.mods_json,
+                   s.completed, s.accuracy, s.pp, s.playtime, s.mods_json,
                    u.id as player_db_id, u.username, u.country
             FROM {table} s
             INNER JOIN users u ON s.userid = u.id
