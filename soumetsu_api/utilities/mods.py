@@ -87,11 +87,17 @@ class Mod(BaseModel):
 def score_rate(mods: int, mods_json: list[Mod] | None = None) -> float:
     """The speed a score was played at, which only its mod list can set apart from what the bits mean."""
     if mods_json is None:
-        mods_json = [Mod(acronym=acronym) for i, acronym in enumerate(MOD_ACRONYMS) if mods & (1 << i)]
+        mods_json = [
+            Mod(acronym=acronym)
+            for i, acronym in enumerate(MOD_ACRONYMS)
+            if mods & (1 << i)
+        ]
 
     for mod in mods_json:
         if mod.acronym in _DEFAULT_RATES:
-            return float((mod.settings or {}).get("speed_change", _DEFAULT_RATES[mod.acronym]))
+            return float(
+                (mod.settings or {}).get("speed_change", _DEFAULT_RATES[mod.acronym]),
+            )
 
     return 1.0
 
