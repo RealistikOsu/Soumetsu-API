@@ -4,8 +4,7 @@ import time
 
 from soumetsu_api.adapters.mysql import ImplementsMySQL
 from soumetsu_api.adapters.redis import RedisClient
-from soumetsu_api.constants import MODE_SUFFIXES
-from soumetsu_api.constants import STATS_TABLES
+from soumetsu_api.constants import stats_params
 from soumetsu_api.utilities.validation import safe_username
 
 
@@ -118,40 +117,20 @@ class AdminRepository:
         mode: int | None = None,
         custom_mode: int = 0,
     ) -> None:
-        table = STATS_TABLES[custom_mode]
-
-        if mode is not None:
-            suffix = MODE_SUFFIXES[mode]
-            await self._mysql.execute(
-                f"""UPDATE {table} SET
-                    pp_{suffix} = 0,
-                    ranked_score_{suffix} = 0,
-                    total_score_{suffix} = 0,
-                    playcount_{suffix} = 0,
-                    avg_accuracy_{suffix} = 0,
-                    total_hits_{suffix} = 0,
-                    playtime_{suffix} = 0,
-                    max_combo_{suffix} = 0,
-                    replays_watched_{suffix} = 0,
-                    level_{suffix} = 1
-                    WHERE id = :user_id""",
-                {"user_id": user_id},
-            )
-        else:
-            for m in range(4):
-                suffix = MODE_SUFFIXES[m]
-                await self._mysql.execute(
-                    f"""UPDATE {table} SET
-                        pp_{suffix} = 0,
-                        ranked_score_{suffix} = 0,
-                        total_score_{suffix} = 0,
-                        playcount_{suffix} = 0,
-                        avg_accuracy_{suffix} = 0,
-                        total_hits_{suffix} = 0,
-                        playtime_{suffix} = 0,
-                        max_combo_{suffix} = 0,
-                        replays_watched_{suffix} = 0,
-                        level_{suffix} = 1
-                        WHERE id = :user_id""",
-                    {"user_id": user_id},
-                )
+        """Wipes one mode of a custom mode, or all of them."""
+        await self._mysql.execute(
+            """UPDATE user_stats SET
+                pp = 0,
+                ranked_score = 0,
+                total_score = 0,
+                playcount = 0,
+                accuracy = 0,
+                total_hits = 0,
+                playtime = 0,
+                max_combo = 0,
+                replays_watched = 0,
+                level = 1
+                WHERE user_id = :user_id AND client = :client AND variant = :variant
+                AND (:mode IS NULL OR mode = :mode)""",
+            {"user_id": user_id, **stats_params(0, custom_mode), "mode": mode},
+        )

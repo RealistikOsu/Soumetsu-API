@@ -16,7 +16,7 @@ from fastapi import status
 from soumetsu_api.adapters.mysql import ImplementsMySQL
 from soumetsu_api.adapters.redis import RedisClient
 from soumetsu_api.adapters.storage import StorageAdapter
-from soumetsu_api.constants import COMBINED_VARIANTS
+from soumetsu_api.constants import OVERALL_VARIANTS
 from soumetsu_api.constants import is_valid_custom_mode
 from soumetsu_api.resources import AchievementsRepository
 from soumetsu_api.resources import AdminRepository
@@ -181,7 +181,7 @@ class AbstractContext(ABC):
 
 
 async def is_board_offered(ctx: AbstractContext, custom_mode: int) -> bool:
-    """For the places that show combined modes as well as the plain ones."""
-    if custom_mode in COMBINED_VARIANTS:
-        return await ctx.leaderboard.is_combined_enabled()
+    """For the places that show overall modes as well as the plain ones."""
+    if custom_mode in OVERALL_VARIANTS:
+        return await ctx.leaderboard.is_overall_enabled()
     return is_valid_custom_mode(custom_mode)

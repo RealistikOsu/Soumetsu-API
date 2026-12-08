@@ -7,8 +7,7 @@ from pydantic import computed_field
 from pydantic import field_validator
 
 from soumetsu_api.adapters.mysql import ImplementsMySQL
-from soumetsu_api.constants import get_mode_suffix
-from soumetsu_api.constants import get_stats_table
+from soumetsu_api.constants import stats_params
 from soumetsu_api.resources.scores import SCORE_TABLES
 from soumetsu_api.utilities.mods import Mod
 from soumetsu_api.utilities.mods import score_rate
@@ -319,56 +318,29 @@ class ClansRepository:
         )
         return result
 
-    async def get_clan_member_stats(
-        self,
-        clan_id: int,
-        mode: int,
-        custom_mode: int,
-    ) -> list[ClanMemberStats]:
-        table = get_stats_table(custom_mode)
-        suffix = get_mode_suffix(mode)
-
-        query = f"""
-            SELECT s.pp_{suffix} as pp,
-                   s.ranked_score_{suffix} as ranked_score,
-                   s.total_score_{suffix} as total_score,
-                   s.playcount_{suffix} as playcount,
-                   s.replays_watched_{suffix} as replays_watched,
-                   s.total_hits_{suffix} as total_hits
-            FROM user_clans uc
-            INNER JOIN {table} s ON uc.user = s.id
-            INNER JOIN users u ON uc.user = u.id
-            WHERE uc.clan = :clan_id
-            AND u.privileges & 1 > 0
-            ORDER BY s.pp_{suffix} DESC
-        """
-        rows = await self._mysql.fetch_all(query, {"clan_id": clan_id})
-        return [ClanMemberStats(**row) for row in rows]
-
     async def list_leaderboard_rows(
         self,
         mode: int,
         custom_mode: int,
     ) -> list[ClanLeaderboardRow]:
         """Every public member of every clan, best pp first within each clan."""
-        table = get_stats_table(custom_mode)
-        suffix = get_mode_suffix(mode)
-
+        # Members count as zero in a mode that doesn't exist, such as relax mania.
         rows = await self._mysql.fetch_all(
-            f"""SELECT c.id AS clan_id, c.name, c.tag,
-                       s.pp_{suffix} AS pp,
-                       s.ranked_score_{suffix} AS ranked_score,
-                       s.total_score_{suffix} AS total_score,
-                       s.playcount_{suffix} AS playcount,
-                       s.replays_watched_{suffix} AS replays_watched,
-                       s.total_hits_{suffix} AS total_hits
-                FROM clans c
-                INNER JOIN user_clans uc ON uc.clan = c.id
-                INNER JOIN {table} s ON s.id = uc.user
-                INNER JOIN users u ON u.id = uc.user
-                WHERE u.privileges & 1 > 0
-                ORDER BY c.id, s.pp_{suffix} DESC""",
-            {},
+            """SELECT c.id AS clan_id, c.name, c.tag,
+                      COALESCE(s.pp, 0) AS pp,
+                      COALESCE(s.ranked_score, 0) AS ranked_score,
+                      COALESCE(s.total_score, 0) AS total_score,
+                      COALESCE(s.playcount, 0) AS playcount,
+                      COALESCE(s.replays_watched, 0) AS replays_watched,
+                      COALESCE(s.total_hits, 0) AS total_hits
+               FROM clans c
+               INNER JOIN user_clans uc ON uc.clan = c.id
+               INNER JOIN users u ON u.id = uc.user
+               LEFT JOIN user_stats s ON s.user_id = uc.user
+                   AND s.client = :client AND s.variant = :variant AND s.mode = :mode
+               WHERE u.privileges & 1 > 0
+               ORDER BY c.id, s.pp DESC""",
+            stats_params(mode, custom_mode),
         )
         return [ClanLeaderboardRow(**row) for row in rows]
 
@@ -432,23 +404,24 @@ class ClansRepository:
         mode: int,
         custom_mode: int,
     ) -> list[ClanMemberLeaderboardEntry]:
-        table = get_stats_table(custom_mode)
-        suffix = get_mode_suffix(mode)
-
-        query = f"""
-            SELECT s.id, u.username, u.country,
-                   s.pp_{suffix} as pp,
-                   s.avg_accuracy_{suffix} as accuracy,
-                   s.playcount_{suffix} as playcount,
-                   s.total_score_{suffix} as total_score
+        query = """
+            SELECT u.id, u.username, u.country,
+                   COALESCE(s.pp, 0) AS pp,
+                   COALESCE(s.accuracy, 0) AS accuracy,
+                   COALESCE(s.playcount, 0) AS playcount,
+                   COALESCE(s.total_score, 0) AS total_score
             FROM user_clans uc
-            INNER JOIN {table} s ON uc.user = s.id
             INNER JOIN users u ON uc.user = u.id
+            LEFT JOIN user_stats s ON s.user_id = uc.user
+                AND s.client = :client AND s.variant = :variant AND s.mode = :mode
             WHERE uc.clan = :clan_id
             AND u.privileges & 1 > 0
-            ORDER BY s.pp_{suffix} DESC
+            ORDER BY s.pp DESC
         """
-        rows = await self._mysql.fetch_all(query, {"clan_id": clan_id})
+        rows = await self._mysql.fetch_all(
+            query,
+            {"clan_id": clan_id, **stats_params(mode, custom_mode)},
+        )
         return [ClanMemberLeaderboardEntry(**row) for row in rows]
 
     async def get_total_count(self) -> int:

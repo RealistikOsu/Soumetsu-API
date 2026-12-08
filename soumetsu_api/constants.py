@@ -28,16 +28,16 @@ class CustomMode(IntEnum):
     LAZER_AUTOPILOT = 5
 
 
-class CombinedMode(IntEnum):
+class OverallMode(IntEnum):
     """Stable and lazer taken together, numbered on from CustomMode. Only the rankings, profiles and map
-    leaderboards take these, and only while the combined_leaderboards setting is on."""
+    leaderboards take these, and only while the overall_leaderboards setting is on."""
 
     VANILLA = 6
     RELAX = 7
     AUTOPILOT = 8
 
 
-BoardMode = CustomMode | CombinedMode
+BoardMode = CustomMode | OverallMode
 
 
 # The modes backed by the stable score tables
@@ -50,11 +50,11 @@ LAZER_VARIANTS: dict[int, int] = {
     CustomMode.LAZER_AUTOPILOT: 2,
 }
 
-# The stable score table and lazer_scores.variant each combined mode reads together
-COMBINED_VARIANTS: dict[int, int] = {
-    CombinedMode.VANILLA: 0,
-    CombinedMode.RELAX: 1,
-    CombinedMode.AUTOPILOT: 2,
+# The stable score table and lazer_scores.variant each overall mode reads together
+OVERALL_VARIANTS: dict[int, int] = {
+    OverallMode.VANILLA: 0,
+    OverallMode.RELAX: 1,
+    OverallMode.AUTOPILOT: 2,
 }
 
 
@@ -70,26 +70,8 @@ def custom_mode_of(score_id: int) -> CustomMode:
     return CustomMode.VANILLA
 
 
-# Database column suffixes for mode-specific stats
-MODE_SUFFIXES: dict[int, str] = {
-    GameMode.STD: "std",
-    GameMode.TAIKO: "taiko",
-    GameMode.CTB: "ctb",
-    GameMode.MANIA: "mania",
-}
-
-# Database table names for custom mode-specific stats
-STATS_TABLES: dict[int, str] = {
-    CustomMode.VANILLA: "users_stats",
-    CustomMode.RELAX: "rx_stats",
-    CustomMode.AUTOPILOT: "ap_stats",
-    CustomMode.LAZER: "lazer_stats",
-    CustomMode.LAZER_RELAX: "lazer_rx_stats",
-    CustomMode.LAZER_AUTOPILOT: "lazer_ap_stats",
-    CombinedMode.VANILLA: "combined_stats",
-    CombinedMode.RELAX: "combined_rx_stats",
-    CombinedMode.AUTOPILOT: "combined_ap_stats",
-}
+# The game modes vanilla, relax and autopilot each have
+VARIANT_MODES = ((0, 1, 2, 3), (0, 1, 2), (0,))
 
 # Level calculation constants
 LEVEL_100_THRESHOLD = 100
@@ -111,11 +93,7 @@ def is_valid_custom_mode(custom_mode: int) -> bool:
     return 0 <= custom_mode <= 5
 
 
-def get_mode_suffix(mode: int) -> str:
-    """Get the database column suffix for a game mode."""
-    return MODE_SUFFIXES[mode]
-
-
-def get_stats_table(custom_mode: int) -> str:
-    """Get the database table name for a custom mode."""
-    return STATS_TABLES[custom_mode]
+def stats_params(mode: int, custom_mode: int) -> dict[str, int]:
+    """The user_stats columns that pick out a mode. A custom mode is client * 3 + variant."""
+    client, variant = divmod(custom_mode, 3)
+    return {"client": client, "variant": variant, "mode": mode}

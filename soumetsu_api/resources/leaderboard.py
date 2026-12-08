@@ -7,10 +7,9 @@ from pydantic import BaseModel
 
 from soumetsu_api.adapters.mysql import ImplementsMySQL
 from soumetsu_api.adapters.redis import RedisClient
-from soumetsu_api.constants import CombinedMode
 from soumetsu_api.constants import CustomMode
-from soumetsu_api.constants import get_mode_suffix
-from soumetsu_api.constants import get_stats_table
+from soumetsu_api.constants import OverallMode
+from soumetsu_api.constants import stats_params
 
 
 class LeaderboardModeStats(BaseModel):
@@ -50,10 +49,12 @@ LEADERBOARD_KEY_PREFIXES = {
     CustomMode.LAZER: "ripple:leaderboard_lazer",
     CustomMode.LAZER_RELAX: "ripple:leaderboard_lazer_relax",
     CustomMode.LAZER_AUTOPILOT: "ripple:leaderboard_lazer_ap",
-    CombinedMode.VANILLA: "ripple:leaderboard_combined",
-    CombinedMode.RELAX: "ripple:leaderboard_combined_relax",
-    CombinedMode.AUTOPILOT: "ripple:leaderboard_combined_ap",
+    OverallMode.VANILLA: "ripple:leaderboard_all",
+    OverallMode.RELAX: "ripple:leaderboard_all_relax",
+    OverallMode.AUTOPILOT: "ripple:leaderboard_all_ap",
 }
+
+LEADERBOARD_MODES = ("std", "taiko", "ctb", "mania")
 
 
 def _build_leaderboard_key(
@@ -61,9 +62,7 @@ def _build_leaderboard_key(
     mode: int,
     country: str | None = None,
 ) -> str:
-    suffix = get_mode_suffix(mode)
-
-    base_key = f"{LEADERBOARD_KEY_PREFIXES[custom_mode]}:{suffix}"
+    base_key = f"{LEADERBOARD_KEY_PREFIXES[custom_mode]}:{LEADERBOARD_MODES[mode]}"
 
     if country:
         return f"{base_key}:{country.lower()}"
@@ -104,9 +103,9 @@ class LeaderboardRepository:
         self._mysql = mysql
         self._redis = redis
 
-    async def is_combined_enabled(self) -> bool:
+    async def is_overall_enabled(self) -> bool:
         value = await self._mysql.fetch_val(
-            "SELECT value_int FROM system_settings WHERE name = 'combined_leaderboards'",
+            "SELECT value_int FROM system_settings WHERE name = 'overall_leaderboards'",
         )
         return bool(value)
 
@@ -197,23 +196,18 @@ class LeaderboardRepository:
         if not user_ids:
             return []
 
-        table = get_stats_table(custom_mode)
-        suffix = get_mode_suffix(mode)
-
         placeholders = ", ".join(f":id_{i}" for i in range(len(user_ids)))
         params = {f"id_{i}": int(uid) for i, uid in enumerate(user_ids)}
+        params.update(stats_params(mode, custom_mode))
 
         query = f"""
-            SELECT s.id, u.username, u.country, u.privileges,
-                   s.pp_{suffix} as pp,
-                   s.avg_accuracy_{suffix} as accuracy,
-                   s.playcount_{suffix} as playcount,
-                   s.total_score_{suffix} as total_score,
-                   s.ranked_score_{suffix} as ranked_score,
+            SELECT u.id, u.username, u.country, u.privileges,
+                   s.pp, s.accuracy, s.playcount, s.total_score, s.ranked_score,
                    u.coins
-            FROM {table} s
-            INNER JOIN users u ON s.id = u.id
-            WHERE s.id IN ({placeholders})
+            FROM user_stats s
+            INNER JOIN users u ON s.user_id = u.id
+            WHERE s.user_id IN ({placeholders})
+            AND s.client = :client AND s.variant = :variant AND s.mode = :mode
         """
 
         rows = await self._mysql.fetch_all(query, params)
@@ -237,11 +231,11 @@ class LeaderboardRepository:
                     country=row["country"],
                     privileges=row["privileges"],
                     chosen_mode=LeaderboardModeStats(
-                        pp=row["pp"] or 0,
-                        accuracy=row["accuracy"] or 0.0,
-                        playcount=row["playcount"] or 0,
-                        level=_calculate_level(row["total_score"] or 0),
-                        ranked_score=row["ranked_score"] or 0,
+                        pp=row["pp"],
+                        accuracy=row["accuracy"],
+                        playcount=row["playcount"],
+                        level=_calculate_level(row["total_score"]),
+                        ranked_score=row["ranked_score"],
                     ),
                     global_rank=global_rank,
                     country_rank=country_rank,
@@ -260,28 +254,32 @@ class LeaderboardRepository:
         limit: int = 50,
         offset: int = 0,
     ) -> list[LeaderboardEntry]:
-        table = get_stats_table(custom_mode)
-        suffix = get_mode_suffix(mode)
-        order_column = "u.coins" if sort == "coins" else f"s.ranked_score_{suffix}"
+        # Coins don't depend on the mode, so they are ranked even under one that doesn't exist, such as relax
+        # mania. The score board has to be able to start from user_stats to use an index.
+        if sort == "coins":
+            join, order = "LEFT JOIN", "u.coins DESC, u.id"
+        else:
+            join, order = "INNER JOIN", "s.ranked_score DESC, s.user_id"
 
         country_filter = "AND u.country = :country" if country else ""
-        params: dict[str, str | int] = {"limit": limit, "offset": offset}
+        params: dict[str, str | int] = {
+            **stats_params(mode, custom_mode),
+            "limit": limit,
+            "offset": offset,
+        }
         if country:
             params["country"] = country.upper()
 
         query = f"""
-            SELECT s.id, u.username, u.country, u.privileges,
-                   s.pp_{suffix} as pp,
-                   s.avg_accuracy_{suffix} as accuracy,
-                   s.playcount_{suffix} as playcount,
-                   s.total_score_{suffix} as total_score,
-                   s.ranked_score_{suffix} as ranked_score,
+            SELECT u.id, u.username, u.country, u.privileges,
+                   s.pp, s.accuracy, s.playcount, s.total_score, s.ranked_score,
                    u.coins
-            FROM {table} s
-            INNER JOIN users u ON s.id = u.id
+            FROM users u
+            {join} user_stats s ON s.user_id = u.id
+                AND s.client = :client AND s.variant = :variant AND s.mode = :mode
             WHERE u.privileges & 1 = 1
             {country_filter}
-            ORDER BY {order_column} DESC, s.id ASC
+            ORDER BY {order}
             LIMIT :limit OFFSET :offset
         """
         rows = await self._mysql.fetch_all(query, params)

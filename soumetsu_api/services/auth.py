@@ -168,7 +168,7 @@ async def register(
         registered_at=int(time.time()),
     )
 
-    await ctx.user_stats.initialise_all(user_id, username)
+    await ctx.user_stats.initialise_all(user_id)
     await ctx.stats.increment_registered_users()
 
     return RegisterResult(user_id=user_id, username=username)

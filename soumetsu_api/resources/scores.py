@@ -10,7 +10,7 @@ from pydantic import computed_field
 from pydantic import field_validator
 
 from soumetsu_api.adapters.mysql import ImplementsMySQL
-from soumetsu_api.constants import COMBINED_VARIANTS
+from soumetsu_api.constants import OVERALL_VARIANTS
 from soumetsu_api.constants import LAZER_VARIANTS
 from soumetsu_api.constants import CustomMode
 from soumetsu_api.constants import custom_mode_of
@@ -105,7 +105,7 @@ class ScoreData(BaseModel):
     mods_json: list[Mod] | None = None
     # Only lazer rows know this; stable scores keep a replay by their completed flag instead.
     has_replay: bool | None = None
-    # In a combined list, the mode of the table the score is in, as stable and lazer ids overlap.
+    # In an overall list, the mode of the table the score is in, as stable and lazer ids overlap.
     custom_mode: int | None = None
 
     @field_validator("mods_json", mode="before")
@@ -387,7 +387,7 @@ def lazer_board_row_to_score(row: dict) -> ScoreWithPlayer:
     )
 
 
-def combined_board_order(variant: int) -> str:
+def overall_board_order(variant: int) -> str:
     # As on lazer's boards, vanilla ranks by score and relax and autopilot by pp. A tie goes to whoever got
     # there first.
     key = "score DESC" if variant == 0 else "pp DESC, score DESC"
@@ -574,9 +574,9 @@ class ScoresRepository:
                 player_id, mode, LAZER_VARIANTS[custom_mode], limit, offset
             )
 
-        if custom_mode in COMBINED_VARIANTS:
-            return await self._list_combined_best(
-                player_id, mode, COMBINED_VARIANTS[custom_mode], limit, offset
+        if custom_mode in OVERALL_VARIANTS:
+            return await self._list_overall_best(
+                player_id, mode, OVERALL_VARIANTS[custom_mode], limit, offset
             )
 
         table = self._get_table(custom_mode)
@@ -612,12 +612,12 @@ class ScoresRepository:
         )
         return [ScoreWithBeatmap(**row) for row in rows]
 
-    async def _list_combined_best(
+    async def _list_overall_best(
         self, player_id: int, mode: int, variant: int, limit: int, offset: int
     ) -> list[ScoreWithBeatmap]:
-        """The player's best play by pp on each map, whether stable or lazer set it, as the combined pp counts
+        """The player's best play by pp on each map, whether stable or lazer set it, as the overall pp counts
         them. This only finds the ids, and each client's own query loads its scores. Stable plays are shown as on
-        the combined map board."""
+        the overall map board."""
         lazer_mode = CustomMode.LAZER + variant
         ranked = await self._mysql.fetch_all(
             f"""SELECT custom_mode, id, standardised_score FROM (
@@ -1190,9 +1190,9 @@ class ScoresRepository:
                 beatmap_md5, mode, LAZER_VARIANTS[custom_mode], limit, offset
             )
 
-        if custom_mode in COMBINED_VARIANTS:
-            return await self._list_combined_beatmap_scores(
-                beatmap_md5, mode, COMBINED_VARIANTS[custom_mode], limit, offset
+        if custom_mode in OVERALL_VARIANTS:
+            return await self._list_overall_beatmap_scores(
+                beatmap_md5, mode, OVERALL_VARIANTS[custom_mode], limit, offset
             )
 
         table = self._get_table(custom_mode)
@@ -1224,13 +1224,13 @@ class ScoresRepository:
         )
         return [stable_board_row_to_score(row) for row in rows]
 
-    async def _list_combined_beatmap_scores(
+    async def _list_overall_beatmap_scores(
         self, beatmap_md5: str, mode: int, variant: int, limit: int, offset: int
     ) -> list[ScoreWithPlayer]:
         """One entry per player, the better of their stable best and their lazer plays. Stable plays compete with
         their score converted to lazer's scoring, so one that hasn't been converted yet is left off."""
         lazer_mode = CustomMode.LAZER + variant
-        order = combined_board_order(variant)
+        order = overall_board_order(variant)
         ranked = await self._mysql.fetch_all(
             f"""SELECT custom_mode, id, score FROM (
                     SELECT plays.*, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY {order}) AS rn

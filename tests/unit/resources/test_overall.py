@@ -1,10 +1,10 @@
-"""Unit tests for the stable and lazer combined modes."""
+"""Unit tests for the stable and lazer overall modes."""
 
 from __future__ import annotations
 
 import pytest
 
-from soumetsu_api.constants import CombinedMode
+from soumetsu_api.constants import OverallMode
 from soumetsu_api.resources.leaderboard import _build_leaderboard_key
 from soumetsu_api.resources.scores import ScoresRepository
 from soumetsu_api.services import leaderboard as leaderboard_service
@@ -63,17 +63,17 @@ LAZER_ROW = {
 @pytest.mark.parametrize(
     ("custom_mode", "key"),
     [
-        (CombinedMode.VANILLA, "ripple:leaderboard_combined:std:gb"),
-        (CombinedMode.RELAX, "ripple:leaderboard_combined_relax:std:gb"),
-        (CombinedMode.AUTOPILOT, "ripple:leaderboard_combined_ap:std:gb"),
+        (OverallMode.VANILLA, "ripple:leaderboard_all:std:gb"),
+        (OverallMode.RELAX, "ripple:leaderboard_all_relax:std:gb"),
+        (OverallMode.AUTOPILOT, "ripple:leaderboard_all_ap:std:gb"),
     ],
 )
-def test_combined_leaderboard_keys(custom_mode: CombinedMode, key: str) -> None:
+def test_overall_leaderboard_keys(custom_mode: OverallMode, key: str) -> None:
     assert _build_leaderboard_key(custom_mode, 0, "GB") == key
 
 
 @pytest.mark.parametrize("setting", [0, None])
-async def test_combined_modes_are_refused_while_off(
+async def test_overall_modes_are_refused_while_off(
     mock_context: MockContext,
     mock_mysql: MockMySQLAdapter,
     setting: int | None,
@@ -89,7 +89,7 @@ async def test_combined_modes_are_refused_while_off(
     assert board == scores_service.ScoreError.INVALID_CUSTOM_MODE
 
 
-async def test_combined_ranking_only_sorts_by_pp(
+async def test_overall_ranking_only_sorts_by_pp(
     mock_context: MockContext, mock_mysql: MockMySQLAdapter
 ) -> None:
     mock_mysql.set_result("system_settings", 1)
@@ -115,7 +115,7 @@ async def test_dodge_the_beat_maps_are_not_merged(
     assert result == scores_service.ScoreError.INVALID_CUSTOM_MODE
 
 
-async def test_combined_board_tells_the_clients_apart(
+async def test_overall_board_tells_the_clients_apart(
     mock_mysql: MockMySQLAdapter,
 ) -> None:
     # The same id in both tables.
@@ -132,7 +132,7 @@ async def test_combined_board_tells_the_clients_apart(
     stable, lazer = await ScoresRepository(mock_mysql).list_beatmap_scores(
         "a" * 32,
         0,
-        CombinedMode.VANILLA,
+        OverallMode.VANILLA,
     )
 
     assert (stable.custom_mode, stable.player_id, stable.score) == (0, 5, 950_000)
@@ -141,7 +141,7 @@ async def test_combined_board_tells_the_clients_apart(
     assert [mod.acronym for mod in lazer.mods_json] == ["HR"]
 
 
-async def test_combined_best_shows_stable_plays_as_the_board_does(
+async def test_overall_best_shows_stable_plays_as_the_board_does(
     mock_mysql: MockMySQLAdapter,
 ) -> None:
     beatmap = {
@@ -160,7 +160,7 @@ async def test_combined_best_shows_stable_plays_as_the_board_does(
     (best,) = await ScoresRepository(mock_mysql).list_player_best(
         5,
         0,
-        CombinedMode.VANILLA,
+        OverallMode.VANILLA,
     )
 
     assert best.score == 950_000

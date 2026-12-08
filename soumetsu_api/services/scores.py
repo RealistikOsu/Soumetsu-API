@@ -5,7 +5,7 @@ from typing import override
 
 from fastapi import status
 
-from soumetsu_api.constants import COMBINED_VARIANTS
+from soumetsu_api.constants import OVERALL_VARIANTS
 from soumetsu_api.constants import CustomMode
 from soumetsu_api.constants import custom_mode_of
 from soumetsu_api.constants import is_valid_custom_mode
@@ -91,7 +91,7 @@ class ScoreWithBeatmapResult(ScoreResult):
     song_name: str
     difficulty: float
     ranked: int
-    # In a combined list, the mode of the table the score is in, as stable and lazer ids overlap.
+    # In an overall list, the mode of the table the score is in, as stable and lazer ids overlap.
     custom_mode: int | None = None
 
 
@@ -223,7 +223,7 @@ async def get_beatmap_scores(
         return ScoreError.INVALID_CUSTOM_MODE
 
     # A dodge the beat map ranks by its own rule, which stable and lazer plays can't be compared by.
-    if dodge_the_beat and custom_mode in COMBINED_VARIANTS:
+    if dodge_the_beat and custom_mode in OVERALL_VARIANTS:
         return ScoreError.INVALID_CUSTOM_MODE
 
     if limit > 100:

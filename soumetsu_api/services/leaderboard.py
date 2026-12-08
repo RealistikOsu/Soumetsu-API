@@ -5,7 +5,7 @@ from typing import override
 
 from fastapi import status
 
-from soumetsu_api.constants import COMBINED_VARIANTS
+from soumetsu_api.constants import OVERALL_VARIANTS
 from soumetsu_api.constants import is_valid_custom_mode
 from soumetsu_api.constants import is_valid_mode
 from soumetsu_api.resources.leaderboard import FirstPlaceEntry
@@ -111,8 +111,8 @@ async def get_global(
     if not await is_board_offered(ctx, custom_mode):
         return LeaderboardError.INVALID_CUSTOM_MODE
 
-    # Combined totals only hold pp and accuracy.
-    if custom_mode in COMBINED_VARIANTS and sort != "pp":
+    # Overall totals only hold pp and accuracy.
+    if custom_mode in OVERALL_VARIANTS and sort != "pp":
         return LeaderboardError.INVALID_CUSTOM_MODE
 
     if limit > 100:
@@ -147,8 +147,8 @@ async def get_country(
     if not await is_board_offered(ctx, custom_mode):
         return LeaderboardError.INVALID_CUSTOM_MODE
 
-    # Combined totals only hold pp and accuracy.
-    if custom_mode in COMBINED_VARIANTS and sort != "pp":
+    # Overall totals only hold pp and accuracy.
+    if custom_mode in OVERALL_VARIANTS and sort != "pp":
         return LeaderboardError.INVALID_CUSTOM_MODE
 
     if limit > 100:

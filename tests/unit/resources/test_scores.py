@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from soumetsu_api.constants import STATS_TABLES
 from soumetsu_api.constants import CustomMode
 from soumetsu_api.constants import custom_mode_of
 from soumetsu_api.constants import is_valid_custom_mode
+from soumetsu_api.constants import stats_params
 from soumetsu_api.resources import scores
 from soumetsu_api.resources.leaderboard import _build_leaderboard_key
 from soumetsu_api.services import scores as scores_service
@@ -170,12 +170,12 @@ def test_lazer_leaderboard_keys(custom_mode: CustomMode, prefix: str) -> None:
     assert _build_leaderboard_key(custom_mode, 0, "GB") == f"{prefix}:std:gb"
 
 
-def test_lazer_variants_have_their_own_stats_tables() -> None:
-    assert [STATS_TABLES[m] for m, _ in LAZER_MODES] == [
-        "lazer_stats",
-        "lazer_rx_stats",
-        "lazer_ap_stats",
-    ]
+@pytest.mark.parametrize(("custom_mode", "variant"), LAZER_MODES)
+def test_lazer_variants_have_their_own_stats_rows(
+    custom_mode: CustomMode,
+    variant: int,
+) -> None:
+    assert stats_params(3, custom_mode) == {"client": 1, "variant": variant, "mode": 3}
 
 
 def test_custom_mode_range() -> None:
