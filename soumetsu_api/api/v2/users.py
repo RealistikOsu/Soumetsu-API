@@ -16,6 +16,7 @@ from soumetsu_api.api.v2.context import OptionalAuth
 from soumetsu_api.api.v2.context import RequiresAuthTransaction
 from soumetsu_api.api.v2.context import RequiresContext
 from soumetsu_api.constants import MAX_PAGE
+from soumetsu_api.constants import BoardMode
 from soumetsu_api.constants import CustomMode
 from soumetsu_api.constants import GameMode
 from soumetsu_api.services import achievements
@@ -219,7 +220,7 @@ async def resolve_username(
 async def get_me(
     ctx: RequiresAuth,
     mode: GameMode = Query(GameMode.STD),
-    custom_mode: CustomMode = Query(CustomMode.VANILLA),
+    custom_mode: BoardMode = Query(CustomMode.VANILLA),
 ) -> Response:
     result = await users.get_profile(
         ctx, ctx.user_id, mode, custom_mode, viewer=ctx.session
@@ -485,7 +486,7 @@ async def get_user(
     ctx: OptionalAuth,
     user_id: int,
     mode: GameMode = Query(GameMode.STD),
-    custom_mode: CustomMode = Query(CustomMode.VANILLA),
+    custom_mode: BoardMode = Query(CustomMode.VANILLA),
 ) -> Response:
     result = await users.get_profile(
         ctx, user_id, mode, custom_mode, viewer=ctx.session

@@ -124,3 +124,11 @@ def mods_from_score(mods: int, mods_json: list[Mod] | None = None) -> list[Mod]:
         result.append(Mod(acronym=acronym, settings=settings))
 
     return result
+
+
+def with_classic(mods: int, mods_json: list[Mod] | None = None) -> list[Mod]:
+    """A stable score's mods as shown beside lazer's, which a Classic mod tells apart."""
+    listed = mods_from_score(mods, mods_json)
+    if any(mod.acronym == "CL" for mod in listed):
+        return listed
+    return [Mod(acronym="CL"), *listed]

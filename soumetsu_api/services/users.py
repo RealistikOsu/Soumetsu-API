@@ -8,7 +8,6 @@ from fastapi import status
 
 from soumetsu_api import settings
 from soumetsu_api.adapters import discord as discord_oauth_client
-from soumetsu_api.constants import is_valid_custom_mode
 from soumetsu_api.constants import is_valid_mode
 from soumetsu_api.resources.discord_oauth import DiscordOAuthData
 from soumetsu_api.resources.sessions import SessionData
@@ -16,6 +15,7 @@ from soumetsu_api.resources.users import ClanInfo
 from soumetsu_api.resources.users import User
 from soumetsu_api.services._common import AbstractContext
 from soumetsu_api.services._common import ServiceError
+from soumetsu_api.services._common import is_board_offered
 from soumetsu_api.services.auth import AuthError
 from soumetsu_api.utilities import crypto
 from soumetsu_api.utilities import privileges
@@ -218,7 +218,7 @@ async def get_profile(
     if not is_valid_mode(mode):
         return UserError.INVALID_MODE
 
-    if not is_valid_custom_mode(custom_mode):
+    if not await is_board_offered(ctx, custom_mode):
         return UserError.INVALID_CUSTOM_MODE
 
     user = await ctx.users.find_by_id(user_id)

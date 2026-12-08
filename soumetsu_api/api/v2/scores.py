@@ -10,8 +10,10 @@ from soumetsu_api.api.v2.context import OptionalAuth
 from soumetsu_api.api.v2.context import RequiresAuthTransaction
 from soumetsu_api.api.v2.context import RequiresContext
 from soumetsu_api.constants import MAX_PAGE
+from soumetsu_api.constants import BoardMode
 from soumetsu_api.constants import CustomMode
 from soumetsu_api.constants import GameMode
+from soumetsu_api.constants import custom_mode_of
 from soumetsu_api.services import scores
 from soumetsu_api.services.beatmaps import split_song
 from soumetsu_api.utilities.mods import Mod
@@ -42,6 +44,7 @@ class ScoreResponse(BaseModel):
     pp: float
     playtime: int
     has_replay: bool | None = None
+    custom_mode: int | None = None
 
 
 class BeatmapInfo(BaseModel):
@@ -164,9 +167,8 @@ async def get_top_plays_mixed(ctx: RequiresContext) -> Response:
 async def get_score(
     ctx: RequiresContext,
     score_id: int,
-    custom_mode: CustomMode = Query(CustomMode.VANILLA),
 ) -> Response:
-    result = await scores.get_score(ctx, score_id, custom_mode)
+    result = await scores.get_score(ctx, score_id)
     result = response.unwrap(result)
 
     return response.create(
@@ -199,9 +201,8 @@ async def get_score(
 async def pin_score(
     ctx: RequiresAuthTransaction,
     score_id: int,
-    custom_mode: CustomMode = Query(CustomMode.VANILLA),
 ) -> Response:
-    result = await scores.pin_score(ctx, ctx.user_id, score_id, custom_mode)
+    result = await scores.pin_score(ctx, ctx.user_id, score_id)
     response.unwrap(result)
 
     return response.create(None)
@@ -247,6 +248,7 @@ def to_response(s: scores.ScoreWithBeatmapResult) -> ScoreWithBeatmapResponse:
             difficulty=s.difficulty,
             ranked=s.ranked,
         ),
+        custom_mode=s.custom_mode,
     )
 
 
@@ -258,7 +260,7 @@ async def get_player_best(
     ctx: OptionalAuth,
     user_id: int,
     mode: GameMode = Query(GameMode.STD),
-    custom_mode: CustomMode = Query(CustomMode.VANILLA),
+    custom_mode: BoardMode = Query(CustomMode.VANILLA),
     page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
 ) -> Response:
@@ -393,30 +395,20 @@ class LazerScoreDetailResponse(BaseModel):
     player: LazerScorePlayerResponse
 
 
+# The second path is for website pages loaded before there was a single lookup.
 @router.get(
     "/lazer/scores/{score_id}",
     response_model=response.BaseResponse[LazerScoreDetailResponse],
+    include_in_schema=False,
 )
-async def get_lazer_score(ctx: RequiresContext, score_id: int) -> Response:
-    result = await scores.get_lazer_score(ctx, score_id)
-    return _detail_response(response.unwrap(result), "lazer")
-
-
 @router.get(
     "/scores/{score_id}/detail",
     response_model=response.BaseResponse[LazerScoreDetailResponse],
 )
-async def get_stable_score(
-    ctx: RequiresContext,
-    score_id: int,
-    custom_mode: CustomMode = Query(CustomMode.VANILLA),
-) -> Response:
-    result = await scores.get_stable_score(ctx, score_id, custom_mode)
-    return _detail_response(response.unwrap(result), "stable")
-
-
-def _detail_response(result: scores.LazerScoreDetailResult, source: str) -> Response:
+async def get_score_detail(ctx: RequiresContext, score_id: int) -> Response:
+    result = response.unwrap(await scores.get_score_detail(ctx, score_id))
     s = result.score
+    source = "lazer" if custom_mode_of(score_id) == CustomMode.LAZER else "stable"
 
     beatmap = None
     if s.beatmap:

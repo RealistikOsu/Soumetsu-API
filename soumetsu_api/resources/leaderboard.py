@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from soumetsu_api.adapters.mysql import ImplementsMySQL
 from soumetsu_api.adapters.redis import RedisClient
+from soumetsu_api.constants import CombinedMode
 from soumetsu_api.constants import CustomMode
 from soumetsu_api.constants import get_mode_suffix
 from soumetsu_api.constants import get_stats_table
@@ -49,6 +50,9 @@ LEADERBOARD_KEY_PREFIXES = {
     CustomMode.LAZER: "ripple:leaderboard_lazer",
     CustomMode.LAZER_RELAX: "ripple:leaderboard_lazer_relax",
     CustomMode.LAZER_AUTOPILOT: "ripple:leaderboard_lazer_ap",
+    CombinedMode.VANILLA: "ripple:leaderboard_combined",
+    CombinedMode.RELAX: "ripple:leaderboard_combined_relax",
+    CombinedMode.AUTOPILOT: "ripple:leaderboard_combined_ap",
 }
 
 
@@ -99,6 +103,12 @@ class LeaderboardRepository:
     def __init__(self, mysql: ImplementsMySQL, redis: RedisClient) -> None:
         self._mysql = mysql
         self._redis = redis
+
+    async def is_combined_enabled(self) -> bool:
+        value = await self._mysql.fetch_val(
+            "SELECT value_int FROM system_settings WHERE name = 'combined_leaderboards'",
+        )
+        return bool(value)
 
     async def get_global(
         self,

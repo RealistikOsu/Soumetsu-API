@@ -10,6 +10,7 @@ from fastapi import status
 
 from soumetsu_api.adapters import skins
 from soumetsu_api.constants import STABLE_CUSTOM_MODES
+from soumetsu_api.constants import custom_mode_of
 from soumetsu_api.resources.upload_requests import UploadRequestData
 from soumetsu_api.services._common import AbstractContext
 from soumetsu_api.services._common import ServiceError
@@ -161,14 +162,12 @@ async def create_request(
     if privileges.is_restricted(privileges.UserPrivileges(user_privileges)):
         return UploadRequestError.FORBIDDEN
 
-    # Score IDs are only unique per table, so the player's own scores decide which one is meant.
-    found = None
-    for custom_mode in STABLE_CUSTOM_MODES:
-        score = await ctx.scores.find_by_id(score_id, custom_mode)
-        if score and score.player_id == user_id and score.completed >= 2:
-            found = custom_mode
-            break
-    if found is None:
+    custom_mode = custom_mode_of(score_id)
+    if custom_mode not in STABLE_CUSTOM_MODES:
+        return UploadRequestError.SCORE_NOT_FOUND
+
+    score = await ctx.scores.find_by_id(score_id)
+    if not score or score.player_id != user_id or score.completed < 2:
         return UploadRequestError.SCORE_NOT_FOUND
 
     if await ctx.upload_requests.count_open_for_user(user_id) >= MAX_OPEN_PER_USER:
@@ -180,7 +179,7 @@ async def create_request(
     await ctx.upload_requests.create(
         user_id,
         score_id,
-        found,
+        custom_mode,
         skin_url,
         reason,
         int(time.time()),

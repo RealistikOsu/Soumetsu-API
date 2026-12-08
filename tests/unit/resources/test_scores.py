@@ -6,6 +6,7 @@ import pytest
 
 from soumetsu_api.constants import STATS_TABLES
 from soumetsu_api.constants import CustomMode
+from soumetsu_api.constants import custom_mode_of
 from soumetsu_api.constants import is_valid_custom_mode
 from soumetsu_api.resources import scores
 from soumetsu_api.resources.leaderboard import _build_leaderboard_key
@@ -21,6 +22,8 @@ LAZER_MODES = [
     (CustomMode.LAZER_RELAX, 1),
     (CustomMode.LAZER_AUTOPILOT, 2),
 ]
+
+LAZER_ID = 1_500_000_012
 
 LAZER_ROW = {
     "id": 12,
@@ -87,20 +90,33 @@ class RecordingMySQL(MockMySQLAdapter):
         return await super().fetch_all(query, values)
 
 
+@pytest.mark.parametrize(
+    ("score_id", "custom_mode"),
+    [
+        (1, CustomMode.VANILLA),
+        (1_073_741_823, CustomMode.VANILLA),
+        (1_073_741_824, CustomMode.RELAX),
+        (1_499_999_999, CustomMode.RELAX),
+        (1_500_000_000, CustomMode.LAZER),
+        (1_999_999_999, CustomMode.LAZER),
+        (2_000_000_000, CustomMode.AUTOPILOT),
+    ],
+)
+def test_the_id_says_where_a_score_is(score_id: int, custom_mode: CustomMode) -> None:
+    assert custom_mode_of(score_id) == custom_mode
+
+
 class TestRepository:
     @pytest.mark.asyncio
-    @pytest.mark.parametrize(("custom_mode", "variant"), LAZER_MODES)
-    async def test_find_by_id_reads_lazer_scores(
-        self, custom_mode: CustomMode, variant: int
-    ) -> None:
+    async def test_find_by_id_reads_lazer_scores(self) -> None:
         mysql = RecordingMySQL()
-        mysql.set_result("FROM lazer_scores", dict(LAZER_ROW))
+        mysql.set_result("FROM lazer_scores", {**LAZER_ROW, "id": LAZER_ID})
 
-        score = await scores.ScoresRepository(mysql).find_by_id(12, custom_mode)
+        score = await scores.ScoresRepository(mysql).find_by_id(LAZER_ID)
 
         assert score is not None
-        assert score.id == 12
-        assert mysql.values == [{"id": 12, "variant": variant}]
+        assert score.id == LAZER_ID
+        assert mysql.values == [{"id": LAZER_ID}]
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(("custom_mode", "variant"), LAZER_MODES)
@@ -135,11 +151,8 @@ class TestRepository:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("custom_mode", [m for m, _ in LAZER_MODES])
-async def test_lazer_scores_cannot_be_pinned(
-    mock_context: MockContext, custom_mode: CustomMode
-) -> None:
-    result = await scores_service.pin_score(mock_context, 5, 12, custom_mode)
+async def test_lazer_scores_cannot_be_pinned(mock_context: MockContext) -> None:
+    result = await scores_service.pin_score(mock_context, 5, LAZER_ID)
 
     assert result == scores_service.ScoreError.INVALID_CUSTOM_MODE
 
@@ -217,13 +230,13 @@ class TestLazerDetail:
     ) -> None:
         mock_mysql.set_result(DETAIL_QUERY, {**DETAIL_ROW, "privileges": 2})
 
-        result = await scores_service.get_lazer_score(mock_context, 12)
+        result = await scores_service.get_score_detail(mock_context, LAZER_ID)
 
         assert result == scores_service.ScoreError.SCORE_NOT_FOUND
 
     @pytest.mark.asyncio
     async def test_unknown_score_is_not_found(self, mock_context: MockContext) -> None:
-        result = await scores_service.get_lazer_score(mock_context, 12)
+        result = await scores_service.get_score_detail(mock_context, LAZER_ID)
 
         assert result == scores_service.ScoreError.SCORE_NOT_FOUND
 
@@ -234,7 +247,7 @@ class TestLazerDetail:
         mock_mysql.set_result(DETAIL_QUERY, dict(DETAIL_ROW))
         mock_mysql.set_result(RANK_QUERY, {"better_own": 0, "ahead": 4})
 
-        result = await scores_service.get_lazer_score(mock_context, 12)
+        result = await scores_service.get_score_detail(mock_context, LAZER_ID)
 
         assert not isinstance(result, scores_service.ScoreError)
         assert result.global_rank == 5
@@ -246,7 +259,7 @@ class TestLazerDetail:
         mock_mysql.set_result(DETAIL_QUERY, dict(DETAIL_ROW))
         mock_mysql.set_result(RANK_QUERY, {"better_own": 1, "ahead": 4})
 
-        result = await scores_service.get_lazer_score(mock_context, 12)
+        result = await scores_service.get_score_detail(mock_context, LAZER_ID)
 
         assert not isinstance(result, scores_service.ScoreError)
         assert result.global_rank is None
@@ -404,16 +417,8 @@ def test_stable_grade(
 
 class TestStableDetail:
     @pytest.mark.asyncio
-    async def test_lazer_custom_modes_are_rejected(
-        self, mock_context: MockContext
-    ) -> None:
-        result = await scores_service.get_stable_score(mock_context, 30, 3)
-
-        assert result == scores_service.ScoreError.INVALID_CUSTOM_MODE
-
-    @pytest.mark.asyncio
     async def test_unknown_score_is_not_found(self, mock_context: MockContext) -> None:
-        result = await scores_service.get_stable_score(mock_context, 30, 0)
+        result = await scores_service.get_score_detail(mock_context, 30)
 
         assert result == scores_service.ScoreError.SCORE_NOT_FOUND
 
@@ -423,7 +428,7 @@ class TestStableDetail:
     ) -> None:
         mock_mysql.set_result(STABLE_QUERY, {**STABLE_ROW, "privileges": 2})
 
-        result = await scores_service.get_stable_score(mock_context, 30, 0)
+        result = await scores_service.get_score_detail(mock_context, 30)
 
         assert result == scores_service.ScoreError.SCORE_NOT_FOUND
 
@@ -434,7 +439,7 @@ class TestStableDetail:
         mock_mysql.set_result(STABLE_QUERY, dict(STABLE_ROW))
         mock_mysql.set_result(STABLE_RANK_QUERY, {"ahead": 2})
 
-        result = await scores_service.get_stable_score(mock_context, 30, 0)
+        result = await scores_service.get_score_detail(mock_context, 30)
 
         assert not isinstance(result, scores_service.ScoreError)
         assert result.global_rank == 3
@@ -445,7 +450,7 @@ class TestStableDetail:
     ) -> None:
         mock_mysql.set_result(STABLE_QUERY, {**STABLE_ROW, "completed": 2})
 
-        result = await scores_service.get_stable_score(mock_context, 30, 0)
+        result = await scores_service.get_score_detail(mock_context, 30)
 
         assert not isinstance(result, scores_service.ScoreError)
         assert result.global_rank is None

@@ -5,18 +5,21 @@ from typing import override
 
 from fastapi import status
 
-from soumetsu_api.constants import LAZER_VARIANTS
+from soumetsu_api.constants import COMBINED_VARIANTS
+from soumetsu_api.constants import CustomMode
+from soumetsu_api.constants import custom_mode_of
 from soumetsu_api.constants import is_valid_custom_mode
 from soumetsu_api.constants import is_valid_mode
 from soumetsu_api.resources.scores import LazerScoreDetailData
 from soumetsu_api.resources.scores import ScoreData
 from soumetsu_api.resources.scores import ScoreTopPlay
 from soumetsu_api.resources.scores import ScoreTopPlayWithMode
-from soumetsu_api.resources.scores import ScoreWithPlayer
 from soumetsu_api.resources.scores import ScoreWithBeatmap
+from soumetsu_api.resources.scores import ScoreWithPlayer
 from soumetsu_api.resources.sessions import SessionData
 from soumetsu_api.services._common import AbstractContext
 from soumetsu_api.services._common import ServiceError
+from soumetsu_api.services._common import is_board_offered
 from soumetsu_api.utilities import privileges
 from soumetsu_api.utilities.mods import Mod
 
@@ -88,6 +91,8 @@ class ScoreWithBeatmapResult(ScoreResult):
     song_name: str
     difficulty: float
     ranked: int
+    # In a combined list, the mode of the table the score is in, as stable and lazer ids overlap.
+    custom_mode: int | None = None
 
 
 @dataclass
@@ -156,15 +161,15 @@ def score_with_beatmap_to_result(score: ScoreWithBeatmap) -> ScoreWithBeatmapRes
         song_name=score.song_name,
         difficulty=score.difficulty,
         ranked=score.ranked,
+        custom_mode=score.custom_mode,
     )
 
 
 async def get_score(
     ctx: AbstractContext,
     score_id: int,
-    custom_mode: int = 0,
 ) -> ScoreError.OnSuccess[ScoreResult]:
-    score = await ctx.scores.find_by_id(score_id, custom_mode)
+    score = await ctx.scores.find_by_id(score_id)
     if not score:
         return ScoreError.SCORE_NOT_FOUND
 
@@ -180,6 +185,9 @@ async def get_player_best(
     limit: int = 50,
     viewer: SessionData | None = None,
 ) -> ScoreError.OnSuccess[list[ScoreWithBeatmapResult]]:
+    if not await is_board_offered(ctx, custom_mode):
+        return ScoreError.INVALID_CUSTOM_MODE
+
     user = await ctx.users.find_by_id(player_id)
     if not user:
         return ScoreError.USER_NOT_FOUND
@@ -200,6 +208,35 @@ async def get_player_best(
         offset,
     )
     return [score_with_beatmap_to_result(s) for s in scores]
+
+
+async def get_beatmap_scores(
+    ctx: AbstractContext,
+    beatmap_md5: str,
+    mode: int,
+    custom_mode: int,
+    page: int = 1,
+    limit: int = 50,
+    dodge_the_beat: bool = False,
+) -> ScoreError.OnSuccess[list[ScoreWithPlayer]]:
+    if not await is_board_offered(ctx, custom_mode):
+        return ScoreError.INVALID_CUSTOM_MODE
+
+    # A dodge the beat map ranks by its own rule, which stable and lazer plays can't be compared by.
+    if dodge_the_beat and custom_mode in COMBINED_VARIANTS:
+        return ScoreError.INVALID_CUSTOM_MODE
+
+    if limit > 100:
+        limit = 100
+
+    return await ctx.scores.list_beatmap_scores(
+        beatmap_md5,
+        mode,
+        custom_mode,
+        limit,
+        (page - 1) * limit,
+        dodge_the_beat=dodge_the_beat,
+    )
 
 
 async def get_player_beatmap_scores(
@@ -431,12 +468,11 @@ async def pin_score(
     ctx: AbstractContext,
     player_id: int,
     score_id: int,
-    custom_mode: int = 0,
 ) -> ScoreError.OnSuccess[None]:
-    if custom_mode in LAZER_VARIANTS:
+    if custom_mode_of(score_id) == CustomMode.LAZER:
         return ScoreError.INVALID_CUSTOM_MODE
 
-    score = await ctx.scores.find_by_id(score_id, custom_mode)
+    score = await ctx.scores.find_by_id(score_id)
     if not score:
         return ScoreError.SCORE_NOT_FOUND
 
@@ -463,35 +499,28 @@ async def unpin_score(
 
 
 @dataclass
-class LazerScoreDetailResult:
+class ScoreDetailResult:
     score: LazerScoreDetailData
     global_rank: int | None
 
 
-async def get_lazer_score(
+async def get_score_detail(
     ctx: AbstractContext, score_id: int
-) -> ScoreError.OnSuccess[LazerScoreDetailResult]:
-    score = await ctx.scores.find_lazer_detail(score_id)
+) -> ScoreError.OnSuccess[ScoreDetailResult]:
+    lazer = custom_mode_of(score_id) == CustomMode.LAZER
+    score = await (
+        ctx.scores.find_lazer_detail(score_id)
+        if lazer
+        else ctx.scores.find_stable_detail(score_id)
+    )
     if not score or privileges.is_restricted(
         privileges.UserPrivileges(score.player.privileges)
     ):
         return ScoreError.SCORE_NOT_FOUND
 
-    global_rank = await ctx.scores.lazer_global_rank(score_id)
-    return LazerScoreDetailResult(score=score, global_rank=global_rank)
-
-
-async def get_stable_score(
-    ctx: AbstractContext, score_id: int, custom_mode: int
-) -> ScoreError.OnSuccess[LazerScoreDetailResult]:
-    if custom_mode in LAZER_VARIANTS or not is_valid_custom_mode(custom_mode):
-        return ScoreError.INVALID_CUSTOM_MODE
-
-    score = await ctx.scores.find_stable_detail(score_id, custom_mode)
-    if not score or privileges.is_restricted(
-        privileges.UserPrivileges(score.player.privileges)
-    ):
-        return ScoreError.SCORE_NOT_FOUND
-
-    global_rank = await ctx.scores.stable_global_rank(score_id, custom_mode)
-    return LazerScoreDetailResult(score=score, global_rank=global_rank)
+    global_rank = await (
+        ctx.scores.lazer_global_rank(score_id)
+        if lazer
+        else ctx.scores.stable_global_rank(score_id)
+    )
+    return ScoreDetailResult(score=score, global_rank=global_rank)

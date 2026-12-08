@@ -5,12 +5,14 @@ from typing import override
 
 from fastapi import status
 
+from soumetsu_api.constants import COMBINED_VARIANTS
 from soumetsu_api.constants import is_valid_custom_mode
 from soumetsu_api.constants import is_valid_mode
 from soumetsu_api.resources.leaderboard import FirstPlaceEntry
 from soumetsu_api.resources.leaderboard import LeaderboardEntry
 from soumetsu_api.services._common import AbstractContext
 from soumetsu_api.services._common import ServiceError
+from soumetsu_api.services._common import is_board_offered
 
 
 class LeaderboardError(ServiceError):
@@ -106,7 +108,11 @@ async def get_global(
     if not is_valid_mode(mode):
         return LeaderboardError.INVALID_MODE
 
-    if not is_valid_custom_mode(custom_mode):
+    if not await is_board_offered(ctx, custom_mode):
+        return LeaderboardError.INVALID_CUSTOM_MODE
+
+    # Combined totals only hold pp and accuracy.
+    if custom_mode in COMBINED_VARIANTS and sort != "pp":
         return LeaderboardError.INVALID_CUSTOM_MODE
 
     if limit > 100:
@@ -138,7 +144,11 @@ async def get_country(
     if not is_valid_mode(mode):
         return LeaderboardError.INVALID_MODE
 
-    if not is_valid_custom_mode(custom_mode):
+    if not await is_board_offered(ctx, custom_mode):
+        return LeaderboardError.INVALID_CUSTOM_MODE
+
+    # Combined totals only hold pp and accuracy.
+    if custom_mode in COMBINED_VARIANTS and sort != "pp":
         return LeaderboardError.INVALID_CUSTOM_MODE
 
     if limit > 100:
@@ -174,7 +184,7 @@ async def get_user_rank(
     if not is_valid_mode(mode):
         return LeaderboardError.INVALID_MODE
 
-    if not is_valid_custom_mode(custom_mode):
+    if not await is_board_offered(ctx, custom_mode):
         return LeaderboardError.INVALID_CUSTOM_MODE
 
     return await ctx.leaderboard.get_user_global_rank(user_id, mode, custom_mode)
@@ -189,7 +199,7 @@ async def get_rank_for_pp(
     if not is_valid_mode(mode):
         return LeaderboardError.INVALID_MODE
 
-    if not is_valid_custom_mode(custom_mode):
+    if not await is_board_offered(ctx, custom_mode):
         return LeaderboardError.INVALID_CUSTOM_MODE
 
     return await ctx.leaderboard.get_rank_for_pp(pp, mode, custom_mode)
@@ -203,7 +213,7 @@ async def get_total_ranked_users(
     if not is_valid_mode(mode):
         return LeaderboardError.INVALID_MODE
 
-    if not is_valid_custom_mode(custom_mode):
+    if not await is_board_offered(ctx, custom_mode):
         return LeaderboardError.INVALID_CUSTOM_MODE
 
     return await ctx.leaderboard.get_total_ranked_users(mode, custom_mode)

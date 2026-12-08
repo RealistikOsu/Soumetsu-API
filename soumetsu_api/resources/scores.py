@@ -10,13 +10,17 @@ from pydantic import computed_field
 from pydantic import field_validator
 
 from soumetsu_api.adapters.mysql import ImplementsMySQL
+from soumetsu_api.constants import COMBINED_VARIANTS
 from soumetsu_api.constants import LAZER_VARIANTS
+from soumetsu_api.constants import CustomMode
+from soumetsu_api.constants import custom_mode_of
 from soumetsu_api.resources.ranked_play import stars_for
 from soumetsu_api.utilities import lazer
 from soumetsu_api.utilities.grades import stable_grade
 from soumetsu_api.utilities.mods import Mod
 from soumetsu_api.utilities.mods import mods_from_score
 from soumetsu_api.utilities.mods import score_rate
+from soumetsu_api.utilities.mods import with_classic
 
 SCORE_TABLES = ["scores", "scores_relax", "scores_ap"]
 DIFFICULTY_COLUMNS = [
@@ -101,6 +105,8 @@ class ScoreData(BaseModel):
     mods_json: list[Mod] | None = None
     # Only lazer rows know this; stable scores keep a replay by their completed flag instead.
     has_replay: bool | None = None
+    # In a combined list, the mode of the table the score is in, as stable and lazer ids overlap.
+    custom_mode: int | None = None
 
     @field_validator("mods_json", mode="before")
     @classmethod
@@ -369,6 +375,25 @@ def stable_board_row_to_score(row: dict) -> ScoreWithPlayer:
     )
 
 
+def lazer_board_row_to_score(row: dict) -> ScoreWithPlayer:
+    data = lazer_score_row_to_data(dict(row))
+    return ScoreWithPlayer(
+        **data,
+        player=ScorePlayer(
+            player_id=data["player_db_id"],
+            username=data["username"],
+            country=data["country"],
+        ),
+    )
+
+
+def combined_board_order(variant: int) -> str:
+    # As on lazer's boards, vanilla ranks by score and relax and autopilot by pp. A tie goes to whoever got
+    # there first.
+    key = "score DESC" if variant == 0 else "pp DESC, score DESC"
+    return f"{key}, submitted_at ASC, id ASC"
+
+
 class ScoresRepository:
     __slots__ = ("_mysql",)
 
@@ -382,13 +407,10 @@ class ScoresRepository:
     # userid, play_mode and completed indexes, which scans far more rows than walking the player's own
     # (userid, play_mode, ...) indexes and made profile lists take most of a second.
 
-    async def find_by_id(
-        self,
-        score_id: int,
-        custom_mode: int,
-    ) -> ScoreData | None:
-        if custom_mode in LAZER_VARIANTS:
-            return await self._find_lazer_by_id(score_id, LAZER_VARIANTS[custom_mode])
+    async def find_by_id(self, score_id: int) -> ScoreData | None:
+        custom_mode = custom_mode_of(score_id)
+        if custom_mode == CustomMode.LAZER:
+            return await self._find_lazer_by_id(score_id)
 
         table = self._get_table(custom_mode)
         query = f"""
@@ -407,10 +429,10 @@ class ScoresRepository:
 
         return ScoreData(**row)
 
-    async def _find_lazer_by_id(self, score_id: int, variant: int) -> ScoreData | None:
+    async def _find_lazer_by_id(self, score_id: int) -> ScoreData | None:
         row = await self._mysql.fetch_one(
-            f"SELECT {LAZER_SCORE_COLUMNS} FROM lazer_scores l WHERE l.id = :id AND l.variant = :variant",
-            {"id": score_id, "variant": variant},
+            f"SELECT {LAZER_SCORE_COLUMNS} FROM lazer_scores l WHERE l.id = :id",
+            {"id": score_id},
         )
         return ScoreData(**lazer_score_row_to_data(dict(row))) if row else None
 
@@ -435,12 +457,8 @@ class ScoresRepository:
         )
         return lazer_detail_row_to_data(dict(row)) if row else None
 
-    async def find_stable_detail(
-        self, score_id: int, custom_mode: int
-    ) -> LazerScoreDetailData | None:
-        if custom_mode in LAZER_VARIANTS:
-            return None
-
+    async def find_stable_detail(self, score_id: int) -> LazerScoreDetailData | None:
+        custom_mode = custom_mode_of(score_id)
         table = self._get_table(custom_mode)
         row = await self._mysql.fetch_one(
             f"""SELECT s.id, s.beatmap_md5, s.userid AS player_id, s.score, s.max_combo,
@@ -463,7 +481,8 @@ class ScoresRepository:
         )
         return stable_detail_row_to_data(dict(row), custom_mode) if row else None
 
-    async def stable_global_rank(self, score_id: int, custom_mode: int) -> int | None:
+    async def stable_global_rank(self, score_id: int) -> int | None:
+        custom_mode = custom_mode_of(score_id)
         table = self._get_table(custom_mode)
         # Vanilla boards rank by score, relax and autopilot by pp. Only the best score per player has
         # completed = 3, so counting rows counts players.
@@ -555,6 +574,11 @@ class ScoresRepository:
                 player_id, mode, LAZER_VARIANTS[custom_mode], limit, offset
             )
 
+        if custom_mode in COMBINED_VARIANTS:
+            return await self._list_combined_best(
+                player_id, mode, COMBINED_VARIANTS[custom_mode], limit, offset
+            )
+
         table = self._get_table(custom_mode)
         diff_col = DIFFICULTY_COLUMNS[mode]
 
@@ -587,6 +611,71 @@ class ScoresRepository:
             },
         )
         return [ScoreWithBeatmap(**row) for row in rows]
+
+    async def _list_combined_best(
+        self, player_id: int, mode: int, variant: int, limit: int, offset: int
+    ) -> list[ScoreWithBeatmap]:
+        """The player's best play by pp on each map, whether stable or lazer set it, as the combined pp counts
+        them. This only finds the ids, and each client's own query loads its scores. Stable plays are shown as on
+        the combined map board."""
+        lazer_mode = CustomMode.LAZER + variant
+        ranked = await self._mysql.fetch_all(
+            f"""SELECT custom_mode, id, standardised_score FROM (
+                    SELECT custom_mode, id, standardised_score, pp, ROW_NUMBER() OVER (
+                        PARTITION BY beatmap_md5 ORDER BY pp DESC, custom_mode, id DESC
+                    ) AS rn
+                    FROM (
+                        SELECT {variant} AS custom_mode, s.id, s.beatmap_md5, s.pp,
+                               s.standardised_score
+                        FROM {SCORE_TABLES[variant]} s
+                        INNER JOIN beatmaps b ON b.beatmap_md5 = s.beatmap_md5
+                        WHERE s.userid = :player_id AND s.play_mode = :mode AND s.completed = 3
+                          AND s.pp > 0 AND b.ranked IN (2, 3) AND b.dodge_the_beat = 0
+                        UNION ALL
+                        SELECT {lazer_mode}, l.id, l.beatmap_md5, l.pp, NULL
+                        FROM lazer_scores l
+                        INNER JOIN beatmaps b ON b.beatmap_md5 = l.beatmap_md5
+                        WHERE l.user_id = :player_id AND l.ruleset_id = :mode
+                          AND l.variant = :variant AND l.ranked_mods = 1 AND l.passed = 1
+                          AND l.pp > 0 AND b.ranked IN (2, 3) AND b.dodge_the_beat = 0
+                    ) plays
+                ) best
+                WHERE rn = 1
+                ORDER BY pp DESC, id DESC
+                LIMIT :limit OFFSET :offset""",
+            {
+                "player_id": player_id,
+                "mode": mode,
+                "variant": variant,
+                "limit": limit,
+                "offset": offset,
+            },
+        )
+
+        found = {}
+        for custom_mode in (variant, lazer_mode):
+            ids = [r["id"] for r in ranked if r["custom_mode"] == custom_mode]
+            if not ids:
+                continue
+            for score in await self.list_with_beatmap(ids, custom_mode):
+                found[custom_mode, score.id] = score.model_copy(
+                    update={"custom_mode": int(custom_mode)}
+                )
+
+        scores = []
+        for row in ranked:
+            score = found[row["custom_mode"], row["id"]]
+            if row["custom_mode"] == variant:
+                converted = row["standardised_score"]
+                score = score.model_copy(
+                    update={
+                        "mods_json": with_classic(score.mods, score.mods_json),
+                        # An unconverted play still counts towards pp, so it stays listed with its own score.
+                        "score": score.score if converted is None else converted,
+                    }
+                )
+            scores.append(score)
+        return scores
 
     async def _list_lazer_with_beatmap(
         self, score_ids: list[int], variant: int
@@ -707,20 +796,7 @@ class ScoresRepository:
                 "offset": offset,
             },
         )
-        scores = []
-        for row in rows:
-            data = lazer_score_row_to_data(dict(row))
-            scores.append(
-                ScoreWithPlayer(
-                    **data,
-                    player=ScorePlayer(
-                        player_id=data["player_db_id"],
-                        username=data["username"],
-                        country=data["country"],
-                    ),
-                )
-            )
-        return scores
+        return [lazer_board_row_to_score(row) for row in rows]
 
     async def list_player_beatmap_scores(
         self,
@@ -796,20 +872,7 @@ class ScoresRepository:
                 "offset": offset,
             },
         )
-        scores = []
-        for row in rows:
-            data = lazer_score_row_to_data(dict(row))
-            scores.append(
-                ScoreWithPlayer(
-                    **data,
-                    player=ScorePlayer(
-                        player_id=data["player_db_id"],
-                        username=data["username"],
-                        country=data["country"],
-                    ),
-                )
-            )
-        return scores
+        return [lazer_board_row_to_score(row) for row in rows]
 
     async def list_player_recent(
         self,
@@ -1127,6 +1190,11 @@ class ScoresRepository:
                 beatmap_md5, mode, LAZER_VARIANTS[custom_mode], limit, offset
             )
 
+        if custom_mode in COMBINED_VARIANTS:
+            return await self._list_combined_beatmap_scores(
+                beatmap_md5, mode, COMBINED_VARIANTS[custom_mode], limit, offset
+            )
+
         table = self._get_table(custom_mode)
         query = f"""
             SELECT s.id, s.beatmap_md5, s.userid as player_id, s.score, s.max_combo,
@@ -1155,3 +1223,86 @@ class ScoresRepository:
             },
         )
         return [stable_board_row_to_score(row) for row in rows]
+
+    async def _list_combined_beatmap_scores(
+        self, beatmap_md5: str, mode: int, variant: int, limit: int, offset: int
+    ) -> list[ScoreWithPlayer]:
+        """One entry per player, the better of their stable best and their lazer plays. Stable plays compete with
+        their score converted to lazer's scoring, so one that hasn't been converted yet is left off."""
+        lazer_mode = CustomMode.LAZER + variant
+        order = combined_board_order(variant)
+        ranked = await self._mysql.fetch_all(
+            f"""SELECT custom_mode, id, score FROM (
+                    SELECT plays.*, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY {order}) AS rn
+                    FROM (
+                        SELECT {variant} AS custom_mode, id, userid AS user_id,
+                               standardised_score AS score, pp,
+                               CAST(time AS SIGNED) AS submitted_at
+                        FROM {SCORE_TABLES[variant]}
+                        WHERE beatmap_md5 = :beatmap_md5 AND play_mode = :mode
+                          AND completed = 3 AND standardised_score IS NOT NULL
+                        UNION ALL
+                        SELECT {lazer_mode}, id, user_id, total_score, pp,
+                               CAST(UNIX_TIMESTAMP(ended_at) AS SIGNED)
+                        FROM lazer_scores
+                        WHERE beatmap_md5 = :beatmap_md5 AND ruleset_id = :mode
+                          AND variant = :variant AND ranked_mods = 1 AND passed = 1
+                    ) plays
+                    WHERE user_id IN (SELECT id FROM users WHERE privileges & 1)
+                ) best
+                WHERE rn = 1
+                ORDER BY {order}
+                LIMIT :limit OFFSET :offset""",
+            {
+                "beatmap_md5": beatmap_md5,
+                "mode": mode,
+                "variant": variant,
+                "limit": limit,
+                "offset": offset,
+            },
+        )
+
+        found = {}
+        stable_ids = [r["id"] for r in ranked if r["custom_mode"] == variant]
+        if stable_ids:
+            placeholders = ", ".join(f":id{i}" for i in range(len(stable_ids)))
+            rows = await self._mysql.fetch_all(
+                f"""SELECT s.id, s.beatmap_md5, s.userid as player_id, s.score, s.max_combo,
+                           s.full_combo, s.mods, s.300_count as count_300,
+                           s.100_count as count_100, s.50_count as count_50,
+                           s.katus_count as count_katus, s.gekis_count as count_gekis,
+                           s.misses_count as count_misses, s.time as submitted_at, s.play_mode,
+                           s.completed, s.accuracy, s.pp, s.playtime, s.mods_json,
+                           u.id as player_db_id, u.username, u.country
+                    FROM {SCORE_TABLES[variant]} s
+                    INNER JOIN users u ON s.userid = u.id
+                    WHERE s.id IN ({placeholders})""",
+                {f"id{i}": score_id for i, score_id in enumerate(stable_ids)},
+            )
+            for row in rows:
+                score = stable_board_row_to_score(row)
+                found[variant, score.id] = score.model_copy(
+                    update={"mods_json": with_classic(score.mods, score.mods_json)}
+                )
+
+        lazer_ids = [r["id"] for r in ranked if r["custom_mode"] == lazer_mode]
+        if lazer_ids:
+            placeholders = ", ".join(f":id{i}" for i in range(len(lazer_ids)))
+            rows = await self._mysql.fetch_all(
+                f"""SELECT {LAZER_SCORE_COLUMNS},
+                           u.id AS player_db_id, u.username, u.country
+                    FROM lazer_scores l
+                    INNER JOIN users u ON l.user_id = u.id
+                    WHERE l.id IN ({placeholders})""",
+                {f"id{i}": score_id for i, score_id in enumerate(lazer_ids)},
+            )
+            for row in rows:
+                score = lazer_board_row_to_score(row)
+                found[lazer_mode, score.id] = score
+
+        return [
+            found[r["custom_mode"], r["id"]].model_copy(
+                update={"score": r["score"], "custom_mode": int(r["custom_mode"])}
+            )
+            for r in ranked
+        ]

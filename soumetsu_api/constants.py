@@ -28,6 +28,18 @@ class CustomMode(IntEnum):
     LAZER_AUTOPILOT = 5
 
 
+class CombinedMode(IntEnum):
+    """Stable and lazer taken together, numbered on from CustomMode. Only the rankings, profiles and map
+    leaderboards take these, and only while the combined_leaderboards setting is on."""
+
+    VANILLA = 6
+    RELAX = 7
+    AUTOPILOT = 8
+
+
+BoardMode = CustomMode | CombinedMode
+
+
 # The modes backed by the stable score tables
 STABLE_CUSTOM_MODES = (CustomMode.VANILLA, CustomMode.RELAX, CustomMode.AUTOPILOT)
 
@@ -37,6 +49,26 @@ LAZER_VARIANTS: dict[int, int] = {
     CustomMode.LAZER_RELAX: 1,
     CustomMode.LAZER_AUTOPILOT: 2,
 }
+
+# The stable score table and lazer_scores.variant each combined mode reads together
+COMBINED_VARIANTS: dict[int, int] = {
+    CombinedMode.VANILLA: 0,
+    CombinedMode.RELAX: 1,
+    CombinedMode.AUTOPILOT: 2,
+}
+
+
+def custom_mode_of(score_id: int) -> CustomMode:
+    """Where a score is stored. Ids are unique across the server, as each table counts through a block of its
+    own. Lazer's block gives LAZER whatever the score's variant is."""
+    if score_id >= 2_000_000_000:
+        return CustomMode.AUTOPILOT
+    if score_id >= 1_500_000_000:
+        return CustomMode.LAZER
+    if score_id >= 1 << 30:
+        return CustomMode.RELAX
+    return CustomMode.VANILLA
+
 
 # Database column suffixes for mode-specific stats
 MODE_SUFFIXES: dict[int, str] = {
@@ -54,6 +86,9 @@ STATS_TABLES: dict[int, str] = {
     CustomMode.LAZER: "lazer_stats",
     CustomMode.LAZER_RELAX: "lazer_rx_stats",
     CustomMode.LAZER_AUTOPILOT: "lazer_ap_stats",
+    CombinedMode.VANILLA: "combined_stats",
+    CombinedMode.RELAX: "combined_rx_stats",
+    CombinedMode.AUTOPILOT: "combined_ap_stats",
 }
 
 # Level calculation constants
