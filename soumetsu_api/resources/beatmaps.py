@@ -6,6 +6,7 @@ from pydantic import BaseModel
 
 from soumetsu_api.adapters.mysql import ImplementsMySQL
 from soumetsu_api.constants import LAZER_VARIANTS
+from soumetsu_api.utilities.validation import fits_latin1
 
 # Requests count against the limits for a rolling 24 hours, like the old API.
 _DAY = 86400
@@ -116,6 +117,9 @@ class BeatmapsRepository:
         return BeatmapData(**row)
 
     async def find_by_md5(self, beatmap_md5: str) -> BeatmapData | None:
+        if not fits_latin1(beatmap_md5):
+            return None
+
         row = await self._mysql.fetch_one(
             """SELECT beatmap_id, beatmapset_id, beatmap_md5, song_name,
                       ar, od, mode, difficulty_std, difficulty_taiko,
@@ -140,6 +144,9 @@ class BeatmapsRepository:
         limit: int = 50,
         offset: int = 0,
     ) -> list[BeatmapData]:
+        if query and not fits_latin1(query):
+            return []
+
         conditions = ["ranked != -1"]
         params: dict[str, str | int] = {"limit": limit, "offset": offset}
 
@@ -371,17 +378,17 @@ class BeatmapsRepository:
         )
         return result or 0
 
+    # bid is unique across both request types.
     async def find_rank_request_by_beatmap(
         self,
         beatmap_id: int,
-        request_type: str,
     ) -> RankRequestData | None:
         row = await self._mysql.fetch_one(
             """SELECT id, userid as requester_id, bid as beatmap_id,
                       type as request_type, time as requested_at, blacklisted
                FROM rank_requests
-               WHERE bid = :beatmap_id AND type = :request_type""",
-            {"beatmap_id": beatmap_id, "request_type": request_type},
+               WHERE bid = :beatmap_id""",
+            {"beatmap_id": beatmap_id},
         )
         if not row:
             return None
@@ -474,9 +481,7 @@ class BeatmapsRepository:
         limit: int = 100,
         offset: int = 0,
     ) -> list[RankRequestWithBeatmapData]:
-        rows = await self._mysql.fetch_all(
-            """SELECT
-                r.id as request_id,
+        columns = """r.id as request_id,
                 r.type as request_type,
                 r.time as requested_at,
                 b.beatmap_id,
@@ -493,14 +498,19 @@ class BeatmapsRepository:
                 b.hit_length,
                 b.bpm,
                 b.ranked,
-                b.mapper_id
+                b.mapper_id"""
+        # One join with an OR of both conditions cannot use either index on beatmaps.
+        rows = await self._mysql.fetch_all(
+            f"""SELECT {columns}
             FROM rank_requests r
-            INNER JOIN beatmaps b ON (
-                (r.type = 'b' AND b.beatmap_id = r.bid)
-                OR (r.type = 's' AND b.beatmapset_id = r.bid)
-            )
-            WHERE r.blacklisted = 0 AND b.ranked != -1
-            ORDER BY r.time DESC, r.id DESC, b.difficulty_std ASC
+            INNER JOIN beatmaps b ON b.beatmap_id = r.bid
+            WHERE r.type = 'b' AND r.blacklisted = 0 AND b.ranked != -1
+            UNION ALL
+            SELECT {columns}
+            FROM rank_requests r
+            INNER JOIN beatmaps b ON b.beatmapset_id = r.bid
+            WHERE r.type = 's' AND r.blacklisted = 0 AND b.ranked != -1
+            ORDER BY requested_at DESC, request_id DESC, difficulty_std ASC
             LIMIT :limit OFFSET :offset""",
             {"limit": limit, "offset": offset},
         )

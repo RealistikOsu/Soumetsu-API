@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import time
 from dataclasses import dataclass
 from typing import Literal
@@ -120,13 +121,15 @@ async def list_requests(
     viewer_id: int | None,
 ) -> UploadRequestPage:
     code = STATUSES.index(request_status)
-    requests = await ctx.upload_requests.list_by_status(
-        code,
-        viewer_id or 0,
-        limit,
-        (page - 1) * limit,
+    requests, total = await asyncio.gather(
+        ctx.upload_requests.list_by_status(
+            code,
+            viewer_id or 0,
+            limit,
+            (page - 1) * limit,
+        ),
+        ctx.upload_requests.count_by_status(code),
     )
-    total = await ctx.upload_requests.count_by_status(code)
 
     scores: dict[tuple[int, int], ScoreWithBeatmapResult] = {}
     for custom_mode in STABLE_CUSTOM_MODES:

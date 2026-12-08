@@ -1,11 +1,25 @@
 from __future__ import annotations
 
+import asyncio
 import io
 from pathlib import Path
 
 from PIL import Image
 
 from soumetsu_api import settings
+
+
+def _encode_png(image_data: bytes, size: tuple[int, int]) -> bytes:
+    img = Image.open(io.BytesIO(image_data))
+    img.thumbnail(size, Image.Resampling.LANCZOS)
+
+    if img.mode in ("RGBA", "P"):
+        img = img.convert("RGB")
+
+    output = io.BytesIO()
+    img.save(output, format="PNG")
+
+    return output.getvalue()
 
 
 class StorageAdapter:
@@ -30,17 +44,10 @@ class StorageAdapter:
 
     async def save_avatar(self, user_id: int, image_data: bytes) -> str | None:
         try:
-            img = Image.open(io.BytesIO(image_data))
-            img.thumbnail((256, 256), Image.Resampling.LANCZOS)
-
-            if img.mode in ("RGBA", "P"):
-                img = img.convert("RGB")
-
-            output = io.BytesIO()
-            img.save(output, format="PNG")
+            png = await asyncio.to_thread(_encode_png, image_data, (256, 256))
 
             avatar_path = self._avatar_path / f"{user_id}.png"
-            avatar_path.write_bytes(output.getvalue())
+            avatar_path.write_bytes(png)
 
             return f"/avatars/{user_id}.png"
         except Exception:
@@ -48,17 +55,10 @@ class StorageAdapter:
 
     async def save_banner(self, user_id: int, image_data: bytes) -> str | None:
         try:
-            img = Image.open(io.BytesIO(image_data))
-            img.thumbnail((1920, 640), Image.Resampling.LANCZOS)
-
-            if img.mode in ("RGBA", "P"):
-                img = img.convert("RGB")
-
-            output = io.BytesIO()
-            img.save(output, format="PNG")
+            png = await asyncio.to_thread(_encode_png, image_data, (1920, 640))
 
             banner_path = self._banner_path / f"{user_id}.png"
-            banner_path.write_bytes(output.getvalue())
+            banner_path.write_bytes(png)
 
             return f"/banners/{user_id}.png"
         except Exception:
@@ -80,17 +80,10 @@ class StorageAdapter:
 
     async def save_clan_icon(self, clan_id: int, image_data: bytes) -> str | None:
         try:
-            img = Image.open(io.BytesIO(image_data))
-            img.thumbnail((256, 256), Image.Resampling.LANCZOS)
-
-            if img.mode in ("RGBA", "P"):
-                img = img.convert("RGB")
-
-            output = io.BytesIO()
-            img.save(output, format="PNG")
+            png = await asyncio.to_thread(_encode_png, image_data, (256, 256))
 
             icon_path = self._clan_icon_path / f"{clan_id}.png"
-            icon_path.write_bytes(output.getvalue())
+            icon_path.write_bytes(png)
 
             return f"/clan-icons/{clan_id}.png"
         except Exception:

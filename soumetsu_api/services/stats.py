@@ -22,8 +22,7 @@ class Stats:
 
 
 async def get_stats(ctx: AbstractContext) -> StatsError.OnSuccess[Stats]:
-    online_users = await ctx.stats.get_online_users()
-    registered_users = await ctx.stats.get_registered_users()
+    online_users, registered_users = await ctx.stats.get_user_counts()
     return Stats(
         online_users=online_users,
         registered_users=registered_users,

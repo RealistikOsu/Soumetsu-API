@@ -108,6 +108,13 @@ async def create_comment(
     if privileges.is_restricted(user_privs):
         return CommentError.USER_RESTRICTED
 
+    author_privs = await ctx.users.get_privileges(author_id)
+    if privileges.is_restricted(privileges.UserPrivileges(author_privs)):
+        return CommentError.FORBIDDEN
+
+    if await ctx.users.get_disabled_comments(profile_id):
+        return CommentError.FORBIDDEN
+
     created_at = str(int(time.time()))
     comment_id = await ctx.comments.create(
         author_id=author_id,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import time as time_module
 
@@ -54,6 +55,26 @@ def lazer_score_row_to_data(row: dict) -> dict:
 def _lazer_beatmap_columns(mode: int) -> str:
     return f"""b.beatmap_id, b.beatmapset_id, b.song_name,
        b.{DIFFICULTY_COLUMNS[mode]} AS difficulty, b.ranked"""
+
+
+def _lazer_top_plays_select(mode: int, key: str = "", extra_columns: str = "") -> str:
+    # Walks idx_lazer_scores_top in pp order and stops at the page, instead of ranking every score first.
+    return f"""SELECT STRAIGHT_JOIN {LAZER_SCORE_COLUMNS}, {_lazer_beatmap_columns(mode)},
+                      u.username{extra_columns}
+               FROM lazer_scores l FORCE INDEX (idx_lazer_scores_top)
+               INNER JOIN beatmaps b ON l.beatmap_md5 = b.beatmap_md5
+               INNER JOIN users u ON l.user_id = u.id
+               WHERE l.ruleset_id = :mode{key} AND l.variant = :variant{key}
+                 AND l.ranked_mods = 1 AND l.passed = 1 AND l.pp > 0
+                 AND b.ranked IN (2, 3) AND u.privileges & 1 > 0
+                 AND NOT EXISTS (
+                     SELECT 1 FROM lazer_scores l2
+                     WHERE l2.user_id = l.user_id AND l2.beatmap_md5 = l.beatmap_md5
+                       AND l2.ruleset_id = l.ruleset_id AND l2.variant = l.variant
+                       AND l2.ranked_mods = 1 AND l2.passed = 1
+                       AND (l2.pp > l.pp OR (l2.pp = l.pp AND l2.id > l.id))
+                 )
+               ORDER BY l.pp DESC, l.id DESC"""
 
 
 class ScoreData(BaseModel):
@@ -654,24 +675,7 @@ class ScoresRepository:
         self, mode: int, variant: int, limit: int, offset: int
     ) -> list[ScoreTopPlay]:
         rows = await self._mysql.fetch_all(
-            # Walks idx_lazer_scores_top in pp order and stops at the page, instead of ranking every score first.
-            f"""SELECT STRAIGHT_JOIN {LAZER_SCORE_COLUMNS}, {_lazer_beatmap_columns(mode)},
-                       u.username
-                FROM lazer_scores l FORCE INDEX (idx_lazer_scores_top)
-                INNER JOIN beatmaps b ON l.beatmap_md5 = b.beatmap_md5
-                INNER JOIN users u ON l.user_id = u.id
-                WHERE l.ruleset_id = :mode AND l.variant = :variant
-                  AND l.ranked_mods = 1 AND l.passed = 1 AND l.pp > 0
-                  AND b.ranked IN (2, 3) AND u.privileges & 1 > 0
-                  AND NOT EXISTS (
-                      SELECT 1 FROM lazer_scores l2
-                      WHERE l2.user_id = l.user_id AND l2.beatmap_md5 = l.beatmap_md5
-                        AND l2.ruleset_id = l.ruleset_id AND l2.variant = l.variant
-                        AND l2.ranked_mods = 1 AND l2.passed = 1
-                        AND (l2.pp > l.pp OR (l2.pp = l.pp AND l2.id > l.id))
-                  )
-                ORDER BY l.pp DESC, l.id DESC
-                LIMIT :limit OFFSET :offset""",
+            f"{_lazer_top_plays_select(mode)} LIMIT :limit OFFSET :offset",
             {"mode": mode, "variant": variant, "limit": limit, "offset": offset},
         )
         return [ScoreTopPlay(**lazer_score_row_to_data(dict(r))) for r in rows]
@@ -1080,16 +1084,32 @@ class ScoresRepository:
                 )
 
         query = " UNION ALL ".join(mode_queries) + " ORDER BY pp DESC"
-        rows = await self._mysql.fetch_all(query, {})
-        plays = [ScoreTopPlayWithMode(**row) for row in rows]
 
-        for lazer_mode, variant in LAZER_VARIANTS.items():
+        lazer_queries = []
+        lazer_params = {}
+        for custom_mode, variant in LAZER_VARIANTS.items():
             for mode in range(4):
-                lazer_plays = await self._list_lazer_top_plays(mode, variant, 1, 0)
-                plays.extend(
-                    ScoreTopPlayWithMode(**p.model_dump(), custom_mode=lazer_mode)
-                    for p in lazer_plays
+                key = f"_{variant}_{mode}"
+                lazer_params |= {f"mode{key}": mode, f"variant{key}": variant}
+                select = _lazer_top_plays_select(
+                    mode,
+                    key,
+                    f", {custom_mode} AS custom_mode",
                 )
+                lazer_queries.append(f"({select} LIMIT 1)")
+
+        rows, lazer_rows = await asyncio.gather(
+            self._mysql.fetch_all(query, {}),
+            self._mysql.fetch_all(" UNION ALL ".join(lazer_queries), lazer_params),
+        )
+        plays = [ScoreTopPlayWithMode(**row) for row in rows]
+        # Ties in pp keep this order, which a union does not promise.
+        plays.extend(
+            ScoreTopPlayWithMode(**lazer_score_row_to_data(dict(r)))
+            for r in sorted(
+                lazer_rows, key=lambda r: (r["custom_mode"], r["play_mode"])
+            )
+        )
 
         return sorted(plays, key=lambda p: p.pp, reverse=True)
 

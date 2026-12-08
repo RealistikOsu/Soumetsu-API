@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import time
 import uuid
-from collections.abc import Awaitable
-from collections.abc import Callable
 from typing import Any
 
 from fastapi import APIRouter
@@ -12,7 +10,11 @@ from fastapi import Request
 from fastapi.openapi.utils import get_openapi
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi_limiter import FastAPILimiter
-from starlette.responses import Response
+from starlette.types import ASGIApp
+from starlette.types import Message
+from starlette.types import Receive
+from starlette.types import Scope
+from starlette.types import Send
 
 from soumetsu_api import settings
 from soumetsu_api.adapters import mysql
@@ -191,33 +193,41 @@ def initialise_storage(app: FastAPI) -> None:
 
 
 def initialise_request_tracing(app: FastAPI) -> None:
-    @app.middleware("http")
-    async def request_tracing(
-        request: Request,
-        call_next: Callable[[Request], Awaitable[Response]],
-    ) -> Response:
-        request.state.uuid = str(uuid.uuid4())
+    app.add_middleware(RequestTracingMiddleware)
 
-        logging.add_context(
-            uuid=request.state.uuid,
-        )
 
+# Plain ASGI, as the "http" decorator adds a task and a stream hop to every response.
+class RequestTracingMiddleware:
+    def __init__(self, app: ASGIApp) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self._app(scope, receive, send)
+            return
+
+        request_uuid = str(uuid.uuid4())
+        Request(scope).state.uuid = request_uuid
+        logging.add_context(uuid=request_uuid)
         started = time.perf_counter()
+
+        async def send_timed(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                route = scope.get("route")
+                statsd.timing(
+                    "soumetsu_api.request.time",
+                    (time.perf_counter() - started) * 1000,
+                    [
+                        f"route:{route.path if route else 'unmatched'}",
+                        f"status:{message['status'] // 100}xx",
+                    ],
+                )
+            await send(message)
+
         try:
-            response = await call_next(request)
+            await self._app(scope, receive, send_timed)
         finally:
             logging.clear_context()
-
-        route = request.scope.get("route")
-        statsd.timing(
-            "soumetsu_api.request.time",
-            (time.perf_counter() - started) * 1000,
-            [
-                f"route:{route.path if route else 'unmatched'}",
-                f"status:{response.status_code // 100}xx",
-            ],
-        )
-        return response
 
 
 def initialise_interruptions(app: FastAPI) -> None:

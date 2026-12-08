@@ -25,6 +25,7 @@ class AuthError(ServiceError):
     USERNAME_RESERVED = "username_reserved"
     INVALID_CAPTCHA = "invalid_captcha"
     VALIDATION_ERROR = "validation_error"
+    TOO_MANY_ATTEMPTS = "too_many_attempts"
 
     @override
     def service(self) -> str:
@@ -50,6 +51,8 @@ class AuthError(ServiceError):
                 return status.HTTP_409_CONFLICT
             case AuthError.INVALID_CAPTCHA | AuthError.VALIDATION_ERROR:
                 return status.HTTP_400_BAD_REQUEST
+            case AuthError.TOO_MANY_ATTEMPTS:
+                return status.HTTP_429_TOO_MANY_REQUESTS
             case _:
                 return status.HTTP_500_INTERNAL_SERVER_ERROR
 

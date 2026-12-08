@@ -9,6 +9,7 @@ from soumetsu_api.api.v2 import response
 from soumetsu_api.api.v2.context import OptionalAuth
 from soumetsu_api.api.v2.context import RequiresAuthTransaction
 from soumetsu_api.api.v2.context import RequiresContext
+from soumetsu_api.constants import MAX_PAGE
 from soumetsu_api.constants import CustomMode
 from soumetsu_api.constants import GameMode
 from soumetsu_api.services import scores
@@ -71,7 +72,7 @@ async def get_top_plays(
     ctx: RequiresContext,
     mode: GameMode = Query(GameMode.STD),
     custom_mode: CustomMode = Query(CustomMode.VANILLA),
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
 ) -> Response:
     result = await scores.get_top_plays(ctx, mode, custom_mode, page, limit)
@@ -258,7 +259,7 @@ async def get_player_best(
     user_id: int,
     mode: GameMode = Query(GameMode.STD),
     custom_mode: CustomMode = Query(CustomMode.VANILLA),
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
 ) -> Response:
     result = await scores.get_player_best(
@@ -278,7 +279,7 @@ async def get_player_recent(
     user_id: int,
     mode: GameMode = Query(GameMode.STD),
     custom_mode: CustomMode = Query(CustomMode.VANILLA),
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
     exclude_failed: bool = Query(False),
 ) -> Response:
@@ -306,7 +307,7 @@ async def get_player_firsts(
     user_id: int,
     mode: GameMode = Query(GameMode.STD),
     custom_mode: CustomMode = Query(CustomMode.VANILLA),
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
 ) -> Response:
     result = await scores.get_player_firsts(
@@ -332,7 +333,7 @@ async def get_player_pinned(
     user_id: int,
     mode: GameMode = Query(GameMode.STD),
     custom_mode: CustomMode = Query(CustomMode.VANILLA),
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
 ) -> Response:
     result = await scores.get_player_pinned(

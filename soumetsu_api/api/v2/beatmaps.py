@@ -9,6 +9,7 @@ from soumetsu_api.api.v2 import response
 from soumetsu_api.api.v2.context import OptionalAuth
 from soumetsu_api.api.v2.context import RequiresAuth
 from soumetsu_api.api.v2.context import RequiresContext
+from soumetsu_api.constants import MAX_PAGE
 from soumetsu_api.constants import CustomMode
 from soumetsu_api.constants import GameMode
 from soumetsu_api.resources.scores import ScoreWithPlayer
@@ -105,7 +106,7 @@ async def search_beatmaps(
     q: str | None = Query(None),
     mode: int | None = Query(None, ge=0, le=3),
     status: int | None = Query(None),
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
 ) -> Response:
     result = await beatmaps.search_beatmaps(ctx, q, mode, status, page, limit)
@@ -118,7 +119,7 @@ async def search_beatmaps(
 async def get_popular(
     ctx: RequiresContext,
     mode: int | None = Query(None, ge=0, le=3),
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
 ) -> Response:
     result = await beatmaps.get_popular(ctx, mode, page, limit)
@@ -198,7 +199,7 @@ class RankRequestCheckResponse(BaseModel):
 )
 async def list_rank_requests(
     ctx: RequiresContext,
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(20, ge=1, le=50),
 ) -> Response:
     result = await beatmaps.list_rank_requests(ctx, page, limit)
@@ -352,7 +353,7 @@ async def get_beatmap_scores(
     beatmap_id: int,
     mode: GameMode = Query(GameMode.STD),
     custom_mode: CustomMode = Query(CustomMode.VANILLA),
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
 ) -> Response:
     beatmap = await beatmaps.get_beatmap(ctx, beatmap_id)
@@ -384,7 +385,7 @@ async def get_player_beatmap_scores(
     user_id: int,
     mode: GameMode = Query(GameMode.STD),
     custom_mode: CustomMode = Query(CustomMode.VANILLA),
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
 ) -> Response:
     """Every play a player passed on a beatmap, best first, the way the board ranks them."""

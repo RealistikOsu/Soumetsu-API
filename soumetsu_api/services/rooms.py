@@ -316,11 +316,11 @@ async def _summaries(
     rooms: list[RoomData],
     items: list[RoomItemData],
 ) -> list[PlaylistSummary]:
-    ids = [r.id for r in rooms]
-    counts = {
-        c.room_id: c.participants for c in await ctx.rooms.count_room_participants(ids)
-    }
-    hosts = await _hosts(ctx, rooms)
+    participants, hosts = await asyncio.gather(
+        ctx.rooms.count_room_participants([r.id for r in rooms]),
+        _hosts(ctx, rooms),
+    )
+    counts = {c.room_id: c.participants for c in participants}
 
     return [
         build_summary(
@@ -537,8 +537,10 @@ async def get_playlists(
     page: int,
     limit: int,
 ) -> PlaylistsResult:
-    rooms = await ctx.rooms.list_rooms(room_status, limit, (page - 1) * limit)
-    total = await ctx.rooms.count_rooms(room_status)
+    rooms, total = await asyncio.gather(
+        ctx.rooms.list_rooms(room_status, limit, (page - 1) * limit),
+        ctx.rooms.count_rooms(room_status),
+    )
     items = await ctx.rooms.list_items([r.id for r in rooms])
     return PlaylistsResult(total=total, rooms=await _summaries(ctx, rooms, items))
 
@@ -551,10 +553,12 @@ async def get_playlist(
     if not room:
         return RoomsError.ROOM_NOT_FOUND
 
-    items = await ctx.rooms.list_items([room.id])
+    items, participants = await asyncio.gather(
+        ctx.rooms.list_items([room.id]),
+        ctx.rooms.count_item_participants(room.id),
+    )
     counts: dict[int | None, int] = {
-        c.room_item_id: c.participants
-        for c in await ctx.rooms.count_item_participants(room.id)
+        c.room_item_id: c.participants for c in participants
     }
     [summary] = await _summaries(ctx, [room], items)
 

@@ -12,6 +12,7 @@ from soumetsu_api.constants import get_stats_table
 from soumetsu_api.resources.scores import SCORE_TABLES
 from soumetsu_api.utilities.mods import Mod
 from soumetsu_api.utilities.mods import score_rate
+from soumetsu_api.utilities.validation import fits_utf8mb3
 
 CLAN_PERM_MEMBER = 1
 CLAN_PERM_OWNER = 8
@@ -121,6 +122,9 @@ class ClansRepository:
         limit: int = 50,
         offset: int = 0,
     ) -> list[ClanData]:
+        if query and not fits_utf8mb3(query):
+            return []
+
         if query:
             rows = await self._mysql.fetch_all(
                 """SELECT id, name, description, tag, mlimit as member_limit
@@ -297,10 +301,14 @@ class ClansRepository:
         return result
 
     async def set_invite(self, clan_id: int, invite: str) -> None:
+        # clans_invites has no unique key on clan, so an upsert would keep old invites valid.
+        await self._mysql.execute(
+            "DELETE FROM clans_invites WHERE clan = :clan_id",
+            {"clan_id": clan_id},
+        )
         await self._mysql.execute(
             """INSERT INTO clans_invites (clan, invite)
-               VALUES (:clan_id, :invite)
-               ON DUPLICATE KEY UPDATE invite = :invite""",
+               VALUES (:clan_id, :invite)""",
             {"clan_id": clan_id, "invite": invite},
         )
 

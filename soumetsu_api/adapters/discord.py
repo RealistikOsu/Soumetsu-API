@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import httpx
 
 from soumetsu_api import settings
+from soumetsu_api.utilities import tls
 
 TOKEN_URL = "https://discord.com/api/oauth2/token"
 USER_URL = "https://discord.com/api/users/@me"
@@ -25,7 +26,7 @@ class DiscordUser:
 
 async def exchange_code(code: str, redirect_uri: str) -> str:
     """Exchanges an authorization code for an access token. Raises DiscordOAuthError on failure."""
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(verify=tls.SSL_CONTEXT) as client:
         response = await client.post(
             TOKEN_URL,
             data={
@@ -49,7 +50,7 @@ async def exchange_code(code: str, redirect_uri: str) -> str:
 
 
 async def fetch_user(access_token: str) -> DiscordUser:
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(verify=tls.SSL_CONTEXT) as client:
         response = await client.get(
             USER_URL,
             headers={"Authorization": f"Bearer {access_token}"},
@@ -102,7 +103,7 @@ async def _fetch_user(discord_id: str) -> DiscordUser | None:
         return None
 
     try:
-        async with httpx.AsyncClient(timeout=3) as client:
+        async with httpx.AsyncClient(timeout=3, verify=tls.SSL_CONTEXT) as client:
             response = await client.get(
                 f"{settings.DISCORD_USER_LOOKUP_URL}/{discord_id}"
             )

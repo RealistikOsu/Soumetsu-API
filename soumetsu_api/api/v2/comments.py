@@ -4,11 +4,13 @@ from fastapi import APIRouter
 from fastapi import Query
 from fastapi import Response
 from pydantic import BaseModel
+from pydantic import Field
 
 from soumetsu_api.api.v2 import response
 from soumetsu_api.api.v2.context import OptionalAuth
 from soumetsu_api.api.v2.context import RequiresAuthTransaction
 from soumetsu_api.api.v2.context import RequiresContext
+from soumetsu_api.constants import MAX_PAGE
 from soumetsu_api.services import comments
 from soumetsu_api.utilities import privileges
 
@@ -26,7 +28,7 @@ class CommentResponse(BaseModel):
 
 class CreateCommentRequest(BaseModel):
     profile_id: int
-    message: str
+    message: str = Field(min_length=1, max_length=400)
 
 
 def _to_response(c: comments.CommentResult) -> CommentResponse:
@@ -95,7 +97,7 @@ async def delete_comment(
 async def list_profile_comments(
     ctx: OptionalAuth,
     profile_id: int,
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
 ) -> Response:
     result = await comments.list_profile_comments(

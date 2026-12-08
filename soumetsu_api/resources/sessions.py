@@ -82,11 +82,19 @@ class SessionRepository:
 
         if settings.SESSION_SLIDING_WINDOW:
             session.expires_at = int(time.time()) + settings.SESSION_TTL_SECONDS
-            await self._redis.set(
+            user_sessions_key = f"{USER_SESSIONS_PREFIX}{session.user_id}"
+            pipe = self._redis.pipeline(transaction=False)
+            # xx keeps a session revoked since the read from coming back.
+            pipe.set(
                 key,
                 json.dumps(session.__dict__),
                 ex=settings.SESSION_TTL_SECONDS,
+                xx=True,
             )
+            # The index has to outlive its sessions, or revoking them misses some.
+            pipe.sadd(user_sessions_key, token_hash)
+            pipe.expire(user_sessions_key, settings.SESSION_TTL_SECONDS)
+            await pipe.execute()
 
         return session
 
@@ -98,7 +106,7 @@ class SessionRepository:
             return
         session_dict = json.loads(data)
         session_dict["mfa"] = True
-        await self._redis.set(key, json.dumps(session_dict), keepttl=True)
+        await self._redis.set(key, json.dumps(session_dict), keepttl=True, xx=True)
 
     async def delete(self, token: str) -> bool:
         token_hash = crypto.hash_token_sha256(token)
@@ -116,21 +124,23 @@ class SessionRepository:
         result = await self._redis.delete(session_key)
         return result > 0
 
-    async def delete_all_for_user(self, user_id: int) -> int:
+    async def delete_all_for_user(
+        self,
+        user_id: int,
+        keep_token: str | None = None,
+    ) -> int:
         user_sessions_key = f"{USER_SESSIONS_PREFIX}{user_id}"
         token_hashes = await self._redis.smembers(user_sessions_key)
+        if keep_token:
+            token_hashes.discard(crypto.hash_token_sha256(keep_token))
 
         if not token_hashes:
             return 0
 
-        # Build list of session keys to delete
-        session_keys = [f"{SESSION_KEY_PREFIX}{th}" for th in token_hashes]
-
-        # Delete all sessions and the index in one pipeline
         pipe = self._redis.pipeline()
-        for key in session_keys:
-            pipe.delete(key)
-        pipe.delete(user_sessions_key)
+        for token_hash in token_hashes:
+            pipe.delete(f"{SESSION_KEY_PREFIX}{token_hash}")
+        pipe.srem(user_sessions_key, *token_hashes)
         await pipe.execute()
 
         return len(token_hashes)

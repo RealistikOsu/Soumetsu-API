@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from typing import override
 
@@ -53,8 +54,10 @@ async def get_user_achievements(
     if not privileges.can_view(user.id, user_privs, viewer):
         return AchievementError.USER_RESTRICTED
 
-    all_achievements = await ctx.achievements.get_all()
-    user_achievements = await ctx.achievements.get_user_achievements(user_id)
+    all_achievements, user_achievements = await asyncio.gather(
+        ctx.achievements.get_all(),
+        ctx.achievements.get_user_achievements(user_id),
+    )
 
     user_ach_map = {ua.achievement_id: ua.time for ua in user_achievements}
 

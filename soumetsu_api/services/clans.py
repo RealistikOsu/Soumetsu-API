@@ -201,13 +201,12 @@ async def search_clans(
         limit = 100
     offset = (page - 1) * limit
 
-    clans = await ctx.clans.search(query, limit, offset)
-    results = []
-    for c in clans:
-        member_count = await ctx.clans.get_member_count(c.id)
-        results.append(_clan_to_result(c, member_count))
+    clans, member_counts = await asyncio.gather(
+        ctx.clans.search(query, limit, offset),
+        ctx.clans.get_member_counts(),
+    )
 
-    return results
+    return [_clan_to_result(c, member_counts.get(c.id, 0)) for c in clans]
 
 
 async def create_clan(
@@ -252,9 +251,13 @@ async def update_clan(
     if perms != CLAN_PERM_OWNER:
         return ClanError.NOT_OWNER
 
-    if name and name != clan.name:
+    if name and name.lower() != clan.name.lower():
         if await ctx.clans.name_exists(name):
             return ClanError.NAME_TAKEN
+
+    if tag and tag.lower() != clan.tag.lower():
+        if await ctx.clans.tag_exists(tag):
+            return ClanError.TAG_TAKEN
 
     await ctx.clans.update(clan_id, name, description, tag)
 
@@ -400,6 +403,7 @@ async def leave_clan(
 
     if perms == CLAN_PERM_OWNER:
         await ctx.clans.delete(clan_id)
+        await ctx.clan_files.delete_clan_icon(clan_id)
     else:
         await ctx.clans.remove_member(clan_id, user_id)
 

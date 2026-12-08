@@ -12,11 +12,13 @@ class StatsRepository:
     def __init__(self, redis: RedisClient) -> None:
         self._redis = redis
 
-    async def get_online_users(self) -> int:
-        return int(await self._redis.get(ONLINE_USERS_KEY) or 0)
-
-    async def get_registered_users(self) -> int:
-        return int(await self._redis.get(REGISTERED_USERS_KEY) or 0)
+    async def get_user_counts(self) -> tuple[int, int]:
+        """Online and registered users, in that order."""
+        online, registered = await self._redis.mget(
+            ONLINE_USERS_KEY,
+            REGISTERED_USERS_KEY,
+        )
+        return int(online or 0), int(registered or 0)
 
     async def increment_registered_users(self) -> None:
         await self._redis.incr(REGISTERED_USERS_KEY)

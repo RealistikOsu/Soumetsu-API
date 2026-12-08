@@ -85,6 +85,19 @@ class FriendsRepository:
         )
         return count > 0
 
+    async def filter_followers(self, user_id: int, other_ids: list[int]) -> set[int]:
+        if not other_ids:
+            return set()
+
+        placeholders = ", ".join(f":id_{i}" for i in range(len(other_ids)))
+        params = {f"id_{i}": other_id for i, other_id in enumerate(other_ids)}
+        rows = await self._mysql.fetch_all(
+            f"""SELECT user1 FROM users_relationships
+                WHERE user2 = :user_id AND user1 IN ({placeholders})""",
+            {"user_id": user_id, **params},
+        )
+        return {row["user1"] for row in rows}
+
     async def get_follower_count(self, user_id: int) -> int:
         count = await self._mysql.fetch_val(
             """SELECT COUNT(*) FROM users_relationships r

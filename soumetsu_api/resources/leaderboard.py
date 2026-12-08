@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import math
+from bisect import bisect_right
+
 from pydantic import BaseModel
 
 from soumetsu_api.adapters.mysql import ImplementsMySQL
@@ -63,42 +66,31 @@ def _build_leaderboard_key(
     return base_key
 
 
-def _calculate_level(total_score: int) -> float:
-    if total_score <= 0:
-        return 1.0
-
-    level = 1
-    score_req = 0
-
-    while score_req <= total_score:
-        level += 1
-        if level <= 100:
-            score_req += (
-                5000 // 3 * (4 * (level**3) - 3 * (level**2) - level)
-                + 1250 * (1.8 ** (level - 60)) // 3
-            )
-        else:
-            score_req += 26931190829 + 100000000000 * (level - 100)
-
-        if level > 120:
-            break
-
-    progress = 0.0
+# The curve of zxq.co/ripple/ocl, which the v1 API serves.
+def _required_score(level: int) -> int:
+    if level > 100:
+        return 26931190829 + 100000000000 * (level - 100)
     if level > 1:
-        prev_req = 0
-        for lv in range(2, level):
-            if lv <= 100:
-                prev_req += (
-                    5000 // 3 * (4 * (lv**3) - 3 * (lv**2) - lv)
-                    + 1250 * (1.8 ** (lv - 60)) // 3
-                )
-            else:
-                prev_req += 26931190829 + 100000000000 * (lv - 100)
+        return math.floor(
+            5000 / 3 * (4 * level**3 - 3 * level**2 - level)
+            + math.floor(1.25 * 1.8 ** (level - 60)),
+        )
+    return 1
 
-        if score_req > prev_req:
-            progress = (total_score - prev_req) / (score_req - prev_req)
 
-    return float(level - 1) + progress
+_REQUIRED_SCORES = [_required_score(level) for level in range(1, 101)]
+
+
+def _calculate_level(total_score: int) -> float:
+    if total_score < 1:
+        return 0.0
+
+    level = bisect_right(_REQUIRED_SCORES, total_score)
+    if level == 100:
+        level = max(100, 100 + (total_score - 26931190829) // 100000000000)
+
+    required = _required_score(level)
+    return level + (total_score - required) / (_required_score(level + 1) - required)
 
 
 class LeaderboardRepository:
@@ -162,18 +154,18 @@ class LeaderboardRepository:
             return 0
         return rank + 1
 
-    async def get_user_country_rank(
+    async def get_user_ranks(
         self,
-        user_id: int,
-        mode: int,
-        custom_mode: int,
-        country: str,
-    ) -> int:
-        key = _build_leaderboard_key(custom_mode, mode, country)
-        rank = await self._redis.zrevrank(key, str(user_id))
-        if rank is None:
-            return 0
-        return rank + 1
+        lookups: list[tuple[int, int, int, str | None]],
+    ) -> list[int]:
+        """Takes (user_id, mode, custom_mode, country) lookups in one round trip."""
+
+        pipe = self._redis.pipeline(transaction=False)
+        for user_id, mode, custom_mode, country in lookups:
+            key = _build_leaderboard_key(custom_mode, mode, country)
+            pipe.zrevrank(key, str(user_id))
+
+        return [0 if rank is None else rank + 1 for rank in await pipe.execute()]
 
     async def get_user_pp(
         self,
@@ -217,20 +209,17 @@ class LeaderboardRepository:
         rows = await self._mysql.fetch_all(query, params)
         user_data = {row["id"]: row for row in rows}
 
+        ranked = [
+            (base_offset + i + 1, user_data[int(uid)])
+            for i, uid in enumerate(user_ids)
+            if int(uid) in user_data
+        ]
+        country_ranks = await self.get_user_ranks(
+            [(row["id"], mode, custom_mode, row["country"]) for _, row in ranked],
+        )
+
         entries = []
-        for i, uid_str in enumerate(user_ids):
-            uid = int(uid_str)
-            row = user_data.get(uid)
-            if not row:
-                continue
-
-            country_rank = await self.get_user_country_rank(
-                uid,
-                mode,
-                custom_mode,
-                row["country"],
-            )
-
+        for (global_rank, row), country_rank in zip(ranked, country_ranks):
             entries.append(
                 LeaderboardEntry(
                     id=row["id"],
@@ -244,7 +233,7 @@ class LeaderboardRepository:
                         level=_calculate_level(row["total_score"] or 0),
                         ranked_score=row["ranked_score"] or 0,
                     ),
-                    global_rank=base_offset + i + 1,
+                    global_rank=global_rank,
                     country_rank=country_rank,
                     coins=row["coins"] or 0,
                 ),

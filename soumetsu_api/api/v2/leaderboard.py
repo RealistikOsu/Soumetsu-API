@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from soumetsu_api.api.v2 import response
 from soumetsu_api.api.v2.context import RequiresContext
+from soumetsu_api.constants import MAX_PAGE
 from soumetsu_api.constants import CustomMode
 from soumetsu_api.constants import GameMode
 from soumetsu_api.services import leaderboard
@@ -93,7 +94,7 @@ async def get_global(
     ctx: RequiresContext,
     mode: GameMode = Query(GameMode.STD),
     custom_mode: CustomMode = Query(CustomMode.VANILLA),
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
     sort: Literal["pp", "score", "coins"] = Query("pp"),
 ) -> Response:
@@ -112,7 +113,7 @@ async def get_country(
     country: str,
     mode: GameMode = Query(GameMode.STD),
     custom_mode: CustomMode = Query(CustomMode.VANILLA),
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
     sort: Literal["pp", "score", "coins"] = Query("pp"),
 ) -> Response:
@@ -176,7 +177,7 @@ async def list_oldest_firsts(
     ctx: RequiresContext,
     mode: GameMode = Query(GameMode.STD),
     custom_mode: CustomMode = Query(CustomMode.VANILLA),
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
 ) -> Response:
     result = await leaderboard.list_oldest_firsts(ctx, mode, custom_mode, page, limit)

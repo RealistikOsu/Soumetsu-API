@@ -5,6 +5,7 @@ from email.utils import parseaddr
 import httpx
 
 from soumetsu_api import settings
+from soumetsu_api.utilities import tls
 
 
 class MailError(Exception):
@@ -18,7 +19,7 @@ async def send(to: str, subject: str, html: str) -> None:
             "Brevo is not configured: set SOUMETSUAPI_BREVO_API_KEY and SOUMETSUAPI_MAIL_FROM",
         )
     try:
-        async with httpx.AsyncClient(timeout=10) as client:
+        async with httpx.AsyncClient(timeout=10, verify=tls.SSL_CONTEXT) as client:
             response = await client.post(
                 "https://api.brevo.com/v3/smtp/email",
                 headers={"api-key": settings.BREVO_API_KEY},

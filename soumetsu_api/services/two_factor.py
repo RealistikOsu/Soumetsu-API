@@ -29,6 +29,7 @@ class TwoFactorError(ServiceError):
     CHALLENGE_EXPIRED = "challenge_expired"
     REQUIRED_FOR_STAFF = "required_for_staff"
     MAIL_FAILED = "mail_failed"
+    TOO_MANY_ATTEMPTS = "too_many_attempts"
 
     @override
     def service(self) -> str:
@@ -47,6 +48,8 @@ class TwoFactorError(ServiceError):
                 return status.HTTP_404_NOT_FOUND
             case TwoFactorError.ALREADY_ENABLED:
                 return status.HTTP_409_CONFLICT
+            case TwoFactorError.TOO_MANY_ATTEMPTS:
+                return status.HTTP_429_TOO_MANY_REQUESTS
             case _:
                 return status.HTTP_500_INTERNAL_SERVER_ERROR
 
@@ -140,22 +143,30 @@ async def start_setup(
     return SetupStart(secret=secret, uri=totp.provisioning_uri(secret, user.username))
 
 
-async def _code_matches(
+async def _check_code(
     ctx: AbstractContext,
     data: TwoFactorData,
     code: str,
     allow_recovery: bool,
-) -> bool:
+) -> TwoFactorError.OnSuccess[None]:
+    # Counted before the code is looked at, so parallel guesses cannot slip past the limit.
+    if not await ctx.two_factor.take_code_attempt(data.user_id):
+        return TwoFactorError.TOO_MANY_ATTEMPTS
+
     step = totp.matching_step(totp.decrypt(data.secret), code)
     if step is not None:
-        return await ctx.two_factor.use_step(data.user_id, step)
-    if not allow_recovery:
-        return False
-    return await ctx.two_factor.use_recovery_code(
-        data.user_id,
-        totp.hash_recovery_code(code),
-        int(time.time()),
-    )
+        matched = await ctx.two_factor.use_step(data.user_id, step)
+    else:
+        matched = allow_recovery and await ctx.two_factor.use_recovery_code(
+            data.user_id,
+            totp.hash_recovery_code(code),
+            int(time.time()),
+        )
+    if not matched:
+        return TwoFactorError.INVALID_CODE
+
+    await ctx.two_factor.clear_code_attempts(data.user_id)
+    return None
 
 
 # The first correct code turns it on, gives out the recovery codes, and upgrades the session it was set up in.
@@ -170,8 +181,9 @@ async def confirm_setup(
         return TwoFactorError.NOT_STARTED
     if data.confirmed:
         return TwoFactorError.ALREADY_ENABLED
-    if not await _code_matches(ctx, data, code, allow_recovery=False):
-        return TwoFactorError.INVALID_CODE
+    error = await _check_code(ctx, data, code, allow_recovery=False)
+    if error:
+        return error
 
     await ctx.two_factor.confirm(user_id)
     codes = totp.new_recovery_codes()
@@ -193,8 +205,9 @@ async def disable(
     data = await ctx.two_factor.get(user_id)
     if not data or not data.confirmed:
         return TwoFactorError.NOT_ENABLED
-    if not await _code_matches(ctx, data, code, allow_recovery=True):
-        return TwoFactorError.INVALID_CODE
+    error = await _check_code(ctx, data, code, allow_recovery=True)
+    if error:
+        return error
     await ctx.two_factor.delete(user_id)
     return None
 
@@ -207,8 +220,9 @@ async def regenerate_recovery_codes(
     data = await ctx.two_factor.get(user_id)
     if not data or not data.confirmed:
         return TwoFactorError.NOT_ENABLED
-    if not await _code_matches(ctx, data, code, allow_recovery=False):
-        return TwoFactorError.INVALID_CODE
+    error = await _check_code(ctx, data, code, allow_recovery=False)
+    if error:
+        return error
     codes = totp.new_recovery_codes()
     await ctx.two_factor.replace_recovery_codes(
         user_id,
@@ -223,7 +237,7 @@ async def verify_login(
     challenge_token: str,
     code: str,
 ) -> TwoFactorError.OnSuccess[LoginResult]:
-    challenge = await ctx.two_factor.get_challenge(challenge_token)
+    challenge = await ctx.two_factor.take_challenge_attempt(challenge_token)
     if not challenge:
         return TwoFactorError.CHALLENGE_EXPIRED
 
@@ -233,9 +247,9 @@ async def verify_login(
         await ctx.two_factor.end_challenge(challenge_token)
         return TwoFactorError.CHALLENGE_EXPIRED
 
-    if not await _code_matches(ctx, data, code, allow_recovery=True):
-        await ctx.two_factor.fail_challenge(challenge_token, challenge)
-        return TwoFactorError.INVALID_CODE
+    error = await _check_code(ctx, data, code, allow_recovery=True)
+    if error:
+        return error
 
     await ctx.two_factor.end_challenge(challenge_token)
     token = await ctx.sessions.create(

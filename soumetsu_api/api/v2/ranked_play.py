@@ -14,6 +14,7 @@ from pydantic import Field
 from soumetsu_api.api.v2 import response
 from soumetsu_api.api.v2.context import OptionalAuth
 from soumetsu_api.api.v2.context import RequiresContext
+from soumetsu_api.constants import MAX_PAGE
 from soumetsu_api.services import ranked_play
 
 router = APIRouter()
@@ -133,7 +134,7 @@ class MatchEventsResponse(BaseModel):
 async def get_user_matches(
     ctx: OptionalAuth,
     user_id: int,
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(20, ge=1, le=50),
 ) -> Response:
     result = await ranked_play.get_user_matches(

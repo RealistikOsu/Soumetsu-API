@@ -67,6 +67,9 @@ async def ban_user(
         return AdminError.USER_NOT_FOUND
 
     await ctx.admin.ban_user(user_id, reason)
+    # Sessions carry the privileges they were created with.
+    await ctx.sessions.delete_all_for_user(user_id)
+    await ctx.admin.publish_ban(user_id)
     await ctx.admin.create_rap_log(
         admin_id,
         f"Banned {user.username} (reason: {reason})",
@@ -91,6 +94,9 @@ async def restrict_user(
         return AdminError.USER_NOT_FOUND
 
     await ctx.admin.restrict_user(user_id, reason)
+    # Sessions carry the privileges they were created with.
+    await ctx.sessions.delete_all_for_user(user_id)
+    await ctx.admin.publish_ban(user_id)
     await ctx.admin.create_rap_log(
         admin_id,
         f"Restricted {user.username} (reason: {reason})",

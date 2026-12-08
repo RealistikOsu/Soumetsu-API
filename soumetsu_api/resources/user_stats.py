@@ -208,10 +208,18 @@ class UserStatsRepository:
             {"user_id": user_id, "content": content},
         )
 
-    async def get_preferred_mode_stats(self, user_id: int) -> PreferredModeStats | None:
-        """Find the mode combination with highest playcount using a single query."""
-        query = """
+    async def get_preferred_mode_stats(
+        self,
+        user_ids: list[int],
+    ) -> dict[int, PreferredModeStats]:
+        """Find each user's mode combination with highest playcount using a single query."""
+        if not user_ids:
+            return {}
+
+        placeholders = ", ".join(f":id_{i}" for i in range(len(user_ids)))
+        query = f"""
             SELECT
+                vn.id,
                 vn.playcount_std as vn_std_pc, vn.playcount_taiko as vn_taiko_pc,
                 vn.playcount_ctb as vn_ctb_pc, vn.playcount_mania as vn_mania_pc,
                 vn.pp_std as vn_std_pp, vn.pp_taiko as vn_taiko_pp,
@@ -232,11 +240,12 @@ class UserStatsRepository:
             FROM users_stats vn
             LEFT JOIN rx_stats rx ON vn.id = rx.id
             LEFT JOIN ap_stats ap ON vn.id = ap.id
-            WHERE vn.id = :user_id
+            WHERE vn.id IN ({placeholders})
         """
-        row = await self._mysql.fetch_one(query, {"user_id": user_id})
-        if not row:
-            return None
+        rows = await self._mysql.fetch_all(
+            query,
+            {f"id_{i}": user_id for i, user_id in enumerate(user_ids)},
+        )
 
         # All 8 valid mode combinations: (custom_mode, mode, pc_key, pp_key, acc_key)
         combinations = [
@@ -250,16 +259,20 @@ class UserStatsRepository:
             (2, 0, "ap_std_pc", "ap_std_pp", "ap_std_acc"),
         ]
 
-        best = (0, 0, 0, 0.0, 0)  # (custom_mode, mode, pp, acc, playcount)
-        for cm, m, pc_key, pp_key, acc_key in combinations:
-            pc = row[pc_key] or 0
-            if pc > best[4]:
-                best = (cm, m, row[pp_key] or 0, row[acc_key] or 0.0, pc)
+        preferred = {}
+        for row in rows:
+            best = (0, 0, 0, 0.0, 0)  # (custom_mode, mode, pp, acc, playcount)
+            for cm, m, pc_key, pp_key, acc_key in combinations:
+                pc = row[pc_key] or 0
+                if pc > best[4]:
+                    best = (cm, m, row[pp_key] or 0, row[acc_key] or 0.0, pc)
 
-        return PreferredModeStats(
-            custom_mode=best[0],
-            mode=best[1],
-            pp=best[2],
-            accuracy=best[3],
-            playcount=best[4],
-        )
+            preferred[row["id"]] = PreferredModeStats(
+                custom_mode=best[0],
+                mode=best[1],
+                pp=best[2],
+                accuracy=best[3],
+                playcount=best[4],
+            )
+
+        return preferred

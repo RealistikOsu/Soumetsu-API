@@ -10,9 +10,28 @@ from soumetsu_api.utilities import crypto
 CHALLENGE_PREFIX = "soumetsuapi:2fa_challenge:"
 SETUP_PREFIX = "soumetsuapi:2fa_setup:"
 USED_PREFIX = "soumetsuapi:2fa_used:"
+ATTEMPTS_PREFIX = "soumetsuapi:2fa_attempts:"
 CHALLENGE_TTL_SECONDS = 5 * 60
 SETUP_TTL_SECONDS = 30 * 60
 MAX_ATTEMPTS = 5
+MAX_CODE_ATTEMPTS = 10
+CODE_ATTEMPTS_WINDOW_SECONDS = 15 * 60
+
+# A script, so parallel guesses cannot all read the same count. The last attempt removes the challenge.
+_TAKE_CHALLENGE_ATTEMPT = """
+local data = redis.call('GET', KEYS[1])
+if not data then
+    return false
+end
+local challenge = cjson.decode(data)
+challenge.attempts = challenge.attempts + 1
+if challenge.attempts >= tonumber(ARGV[1]) then
+    redis.call('DEL', KEYS[1])
+else
+    redis.call('SET', KEYS[1], cjson.encode(challenge), 'KEEPTTL')
+end
+return data
+"""
 
 
 @dataclass
@@ -134,18 +153,26 @@ class TwoFactorRepository:
         )
         return token
 
-    async def get_challenge(self, token: str) -> LoginChallenge | None:
-        data = await self._redis.get(CHALLENGE_PREFIX + crypto.hash_token_sha256(token))
+    async def take_challenge_attempt(self, token: str) -> LoginChallenge | None:
+        data = await self._redis.eval(
+            _TAKE_CHALLENGE_ATTEMPT,
+            1,
+            CHALLENGE_PREFIX + crypto.hash_token_sha256(token),
+            MAX_ATTEMPTS,
+        )
         return LoginChallenge(**json.loads(data)) if data else None
 
-    # A wrong code costs an attempt; after MAX_ATTEMPTS the challenge is gone and the password is needed again.
-    async def fail_challenge(self, token: str, challenge: LoginChallenge) -> None:
-        key = CHALLENGE_PREFIX + crypto.hash_token_sha256(token)
-        challenge.attempts += 1
-        if challenge.attempts >= MAX_ATTEMPTS:
-            await self._redis.delete(key)
-            return
-        await self._redis.set(key, json.dumps(challenge.__dict__), keepttl=True)
+    # Counted across challenges and sessions, as a new login gives a new challenge.
+    async def take_code_attempt(self, user_id: int) -> bool:
+        key = f"{ATTEMPTS_PREFIX}{user_id}"
+        pipe = self._redis.pipeline()
+        pipe.set(key, 0, nx=True, ex=CODE_ATTEMPTS_WINDOW_SECONDS)
+        pipe.incr(key)
+        _, attempts = await pipe.execute()
+        return attempts <= MAX_CODE_ATTEMPTS
+
+    async def clear_code_attempts(self, user_id: int) -> None:
+        await self._redis.delete(f"{ATTEMPTS_PREFIX}{user_id}")
 
     async def end_challenge(self, token: str) -> None:
         await self._redis.delete(CHALLENGE_PREFIX + crypto.hash_token_sha256(token))

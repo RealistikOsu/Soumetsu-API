@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import re
+from typing import Annotated
+
+from pydantic import AfterValidator
 
 USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9 _\[\]-]{2,15}$")
 CLAN_NAME_PATTERN = re.compile(r"^[A-Za-z0-9 '_\[\]-]{2,15}$")
@@ -150,7 +153,7 @@ def validate_password(password: str) -> None:
 
 
 def validate_username(username: str) -> None:
-    if not USERNAME_PATTERN.match(username):
+    if not USERNAME_PATTERN.fullmatch(username):
         raise ValidationError(
             "Your username must contain alphanumerical characters, spaces, or any of _[]-",
         )
@@ -178,6 +181,33 @@ def validate_clan_tag(tag: str) -> None:
 def validate_hex_colour(colour: str) -> None:
     if not HEX_COLOUR_PATTERN.match(colour):
         raise ValidationError("Invalid colour format. Use hex format like #FF0000.")
+
+
+# Many columns are latin1 or utf8mb3, and MySQL errors on text it cannot convert to them.
+def fits_latin1(text: str) -> bool:
+    return text.encode("cp1252", "ignore").decode("cp1252") == text
+
+
+def fits_utf8mb3(text: str) -> bool:
+    return all(character <= "\uffff" for character in text)
+
+
+def _require_latin1(value: str) -> str:
+    # Pydantic validators reject a value by raising ValueError.
+    if not fits_latin1(value):
+        raise ValueError("contains characters that cannot be stored")
+    return value
+
+
+def _require_utf8mb3(value: str) -> str:
+    # Pydantic validators reject a value by raising ValueError.
+    if not fits_utf8mb3(value):
+        raise ValueError("contains characters that cannot be stored")
+    return value
+
+
+Latin1Str = Annotated[str, AfterValidator(_require_latin1)]
+Utf8mb3Str = Annotated[str, AfterValidator(_require_utf8mb3)]
 
 
 def safe_username(username: str) -> str:

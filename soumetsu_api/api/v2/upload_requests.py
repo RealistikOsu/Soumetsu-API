@@ -13,6 +13,7 @@ from soumetsu_api.api.v2.context import OptionalAuth
 from soumetsu_api.api.v2.context import RequiresAuthTransaction
 from soumetsu_api.api.v2.scores import ScoreWithBeatmapResponse
 from soumetsu_api.api.v2.scores import to_response as score_response
+from soumetsu_api.constants import MAX_PAGE
 from soumetsu_api.services import upload_requests
 
 router = APIRouter(prefix="/upload-requests")
@@ -86,7 +87,7 @@ def _to_response(r: upload_requests.UploadRequestResult) -> UploadRequestRespons
 async def list_upload_requests(
     ctx: OptionalAuth,
     status: Literal["pending", "accepted", "rejected"] = Query("pending"),
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(20, ge=1, le=50),
 ) -> Response:
     result = await upload_requests.list_requests(

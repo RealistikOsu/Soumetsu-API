@@ -1,21 +1,26 @@
 from __future__ import annotations
 
+from typing import Annotated
+
 from fastapi import APIRouter
 from fastapi import Query
 from fastapi import Response
 from fastapi import UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
+from pydantic import Field
 
 from soumetsu_api.api.v2 import response
 from soumetsu_api.api.v2.context import RequiresAuth
 from soumetsu_api.api.v2.context import RequiresAuthTransaction
 from soumetsu_api.api.v2.context import RequiresContext
+from soumetsu_api.constants import MAX_PAGE
 from soumetsu_api.constants import CustomMode
 from soumetsu_api.constants import GameMode
 from soumetsu_api.services import clans
 from soumetsu_api.utilities.mods import Mod
 from soumetsu_api.utilities.mods import mods_from_score
+from soumetsu_api.utilities.validation import Utf8mb3Str
 
 router = APIRouter(prefix="/clans")
 
@@ -41,19 +46,19 @@ class ClanMemberResponse(BaseModel):
 
 
 class CreateClanRequest(BaseModel):
-    name: str
-    tag: str
-    description: str = ""
+    name: Utf8mb3Str
+    tag: Annotated[Utf8mb3Str, Field(max_length=6)]
+    description: Utf8mb3Str = ""
 
 
 class UpdateClanRequest(BaseModel):
-    name: str | None = None
-    description: str | None = None
-    tag: str | None = None
+    name: Utf8mb3Str | None = None
+    description: Utf8mb3Str | None = None
+    tag: Annotated[Utf8mb3Str, Field(max_length=6)] | None = None
 
 
 class JoinClanRequest(BaseModel):
-    invite: str
+    invite: Utf8mb3Str
 
 
 class InviteResponse(BaseModel):
@@ -140,7 +145,7 @@ def _member_to_response(m: clans.ClanMemberResult) -> ClanMemberResponse:
 async def search_clans(
     ctx: RequiresContext,
     q: str | None = Query(None),
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
 ) -> Response:
     result = await clans.search_clans(ctx, q, page, limit)
@@ -157,7 +162,7 @@ async def get_clan_leaderboard(
     ctx: RequiresContext,
     mode: GameMode = Query(GameMode.STD),
     custom_mode: CustomMode = Query(CustomMode.VANILLA),
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
 ) -> Response:
     result = await clans.get_clan_leaderboard(ctx, mode, custom_mode, page, limit)
@@ -389,7 +394,7 @@ async def get_clan_icon(
 async def get_members(
     ctx: RequiresContext,
     clan_id: int,
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
 ) -> Response:
     result = await clans.get_members(ctx, clan_id, page, limit)
@@ -401,7 +406,7 @@ async def get_members(
 @router.post("/join", response_model=response.BaseResponse[ClanResponse])
 async def join_clan_by_invite(
     ctx: RequiresAuthTransaction,
-    invite: str = Query(..., min_length=1),
+    invite: Utf8mb3Str = Query(..., min_length=1),
 ) -> Response:
     result = await clans.join_clan(ctx, ctx.user_id, invite)
     result = response.unwrap(result)

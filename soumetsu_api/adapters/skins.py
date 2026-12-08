@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from soumetsu_api.utilities import logging
+from soumetsu_api.utilities import tls
 
 logger = logging.get_logger(__name__)
 
@@ -67,7 +68,7 @@ async def is_valid_skin_url(url: str) -> bool:
         return False
 
     try:
-        async with httpx.AsyncClient(timeout=5) as client:
+        async with httpx.AsyncClient(timeout=5, verify=tls.SSL_CONTEXT) as client:
             response = await client.head(url)
     except httpx.HTTPError:
         logger.debug("Skin link could not be reached.", extra={"url": url})

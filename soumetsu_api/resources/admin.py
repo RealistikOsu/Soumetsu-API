@@ -3,16 +3,22 @@ from __future__ import annotations
 import time
 
 from soumetsu_api.adapters.mysql import ImplementsMySQL
+from soumetsu_api.adapters.redis import RedisClient
 from soumetsu_api.constants import MODE_SUFFIXES
 from soumetsu_api.constants import STATS_TABLES
 from soumetsu_api.utilities.validation import safe_username
 
 
 class AdminRepository:
-    __slots__ = ("_mysql",)
+    __slots__ = ("_mysql", "_redis")
 
-    def __init__(self, mysql: ImplementsMySQL) -> None:
+    def __init__(self, mysql: ImplementsMySQL, redis: RedisClient) -> None:
         self._mysql = mysql
+        self._redis = redis
+
+    # bancho disconnects the player when it hears this.
+    async def publish_ban(self, user_id: int) -> None:
+        await self._redis.publish("peppy:ban", user_id)
 
     async def create_rap_log(
         self,

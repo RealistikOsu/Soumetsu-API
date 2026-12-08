@@ -1,19 +1,25 @@
 from __future__ import annotations
 
+from typing import Annotated
+
 from fastapi import APIRouter
 from fastapi import Response
 from pydantic import BaseModel
+from pydantic import Field
 
 from soumetsu_api.api.v2 import response
+from soumetsu_api.api.v2.context import RequiresAuth
 from soumetsu_api.api.v2.context import RequiresAuthTransaction
 from soumetsu_api.services import admin
+from soumetsu_api.utilities.validation import Latin1Str
+from soumetsu_api.utilities.validation import Utf8mb3Str
 
 router = APIRouter(prefix="/admin")
 
 
 class CreateLogRequest(BaseModel):
-    text: str
-    through: str = "soumetsu-api"
+    text: Utf8mb3Str
+    through: Utf8mb3Str = "soumetsu-api"
 
 
 class LogResponse(BaseModel):
@@ -22,15 +28,15 @@ class LogResponse(BaseModel):
 
 class UserStatusRequest(BaseModel):
     action: str  # "ban", "restrict", "unrestrict"
-    reason: str = ""
+    reason: Annotated[Utf8mb3Str, Field(max_length=128)] = ""
 
 
 class UpdateUserRequest(BaseModel):
-    username: str | None = None
-    email: str | None = None
-    country: str | None = None
-    silence_end: int | None = None
-    notes: str | None = None
+    username: Annotated[Latin1Str, Field(max_length=30)] | None = None
+    email: Annotated[Latin1Str, Field(max_length=254)] | None = None
+    country: Annotated[Utf8mb3Str, Field(max_length=2)] | None = None
+    silence_end: Annotated[int, Field(ge=-(2**31), lt=2**31)] | None = None
+    notes: Utf8mb3Str | None = None
 
 
 class WipeStatsRequest(BaseModel):
@@ -60,7 +66,8 @@ async def create_log(
     response_model=response.BaseResponse[None],
 )
 async def update_user_status(
-    ctx: RequiresAuthTransaction,
+    # Autocommit, so the ban is in place by the time bancho and new logins react to it.
+    ctx: RequiresAuth,
     user_id: int,
     body: UserStatusRequest,
 ) -> Response:

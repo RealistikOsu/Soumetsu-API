@@ -219,6 +219,6 @@ class _ContextLoggingWrapper:
     ) -> dict[str, Any]:
         params = get_current_context()
         if extra is not None:
-            params |= dict(extra)
+            params = params | dict(extra)
 
         return params

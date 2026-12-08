@@ -333,9 +333,11 @@ async def get_match(
     if not match:
         return RankedPlayError.MATCH_NOT_FOUND
 
-    summaries, rounds = await _summaries(ctx, [match])
+    (summaries, rounds), scores = await asyncio.gather(
+        _summaries(ctx, [match]),
+        ctx.ranked_play.list_scores(match_id),
+    )
     summary = summaries[0]
-    scores = await ctx.ranked_play.list_scores(match_id)
 
     return MatchDetailResult(
         match=summary,
@@ -355,9 +357,11 @@ async def get_match_events(
     if not match:
         return RankedPlayError.MATCH_NOT_FOUND
 
-    summaries, rounds = await _summaries(ctx, [match])
-    scores = await ctx.ranked_play.list_scores(match_id)
-    raw_events = await ctx.ranked_play.list_events(match_id)
+    (summaries, rounds), scores, raw_events = await asyncio.gather(
+        _summaries(ctx, [match]),
+        ctx.ranked_play.list_scores(match_id),
+        ctx.ranked_play.list_events(match_id),
+    )
 
     user_ids = {s.user_id for s in scores} | {
         e.user_id for e in raw_events if e.user_id is not None

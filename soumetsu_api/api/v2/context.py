@@ -105,6 +105,11 @@ class AuthenticatedTransactionContext(HTTPTransactionContext):
         self.privileges = privileges.effective(session.privileges, session.mfa)
 
 
+# Depending on the class itself makes FastAPI construct it in a worker thread.
+async def _context(request: Request) -> HTTPContext:
+    return HTTPContext(request)
+
+
 async def _get_transaction_context(
     request: Request,
 ) -> AsyncGenerator[HTTPTransactionContext, None]:
@@ -173,11 +178,12 @@ async def _require_auth_transaction(
         )
 
 
-RequiresContext = Annotated[HTTPContext, Depends(HTTPContext)]
+RequiresContext = Annotated[HTTPContext, Depends(_context)]
 
+# Function scope commits before the response is sent, so a client's next read sees the write.
 RequiresTransaction = Annotated[
     HTTPTransactionContext,
-    Depends(_get_transaction_context),
+    Depends(_get_transaction_context, scope="function"),
 ]
 
 OptionalAuth = Annotated[OptionalAuthContext, Depends(_optional_auth)]
@@ -186,5 +192,5 @@ RequiresAuth = Annotated[AuthenticatedContext, Depends(_require_auth)]
 
 RequiresAuthTransaction = Annotated[
     AuthenticatedTransactionContext,
-    Depends(_require_auth_transaction),
+    Depends(_require_auth_transaction, scope="function"),
 ]

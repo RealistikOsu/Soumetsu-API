@@ -1,16 +1,21 @@
 from __future__ import annotations
 
+from typing import Annotated
+
 from fastapi import APIRouter
 from fastapi import Query
+from fastapi import Request
 from fastapi import Response
 from fastapi import UploadFile
 from pydantic import BaseModel
+from pydantic import Field
 
 from soumetsu_api.api.v2 import response
 from soumetsu_api.api.v2.context import RequiresAuth
 from soumetsu_api.api.v2.context import OptionalAuth
 from soumetsu_api.api.v2.context import RequiresAuthTransaction
 from soumetsu_api.api.v2.context import RequiresContext
+from soumetsu_api.constants import MAX_PAGE
 from soumetsu_api.constants import CustomMode
 from soumetsu_api.constants import GameMode
 from soumetsu_api.services import achievements
@@ -20,6 +25,8 @@ from soumetsu_api.services import friends
 from soumetsu_api.services import user_history
 from soumetsu_api.services import users
 from soumetsu_api.utilities import privileges
+from soumetsu_api.utilities.validation import Latin1Str
+from soumetsu_api.utilities.validation import Utf8mb3Str
 
 router = APIRouter(prefix="/users")
 
@@ -122,15 +129,15 @@ class UserSettingsResponse(BaseModel):
 
 class UpdateCustomBadgeRequest(BaseModel):
     show: bool | None = None
-    icon: str | None = None
-    name: str | None = None
+    icon: Annotated[Latin1Str, Field(max_length=32)] | None = None
+    name: Annotated[Utf8mb3Str, Field(max_length=256)] | None = None
 
 
 class UpdateSettingsRequest(BaseModel):
-    username_aka: str | None = None
-    favourite_mode: int | None = None
-    prefer_relax: int | None = None
-    play_style: int | None = None
+    username_aka: Annotated[Latin1Str, Field(max_length=64)] | None = None
+    favourite_mode: Annotated[int, Field(ge=-(2**7), lt=2**7)] | None = None
+    prefer_relax: Annotated[int, Field(ge=-(2**31), lt=2**31)] | None = None
+    play_style: Annotated[int, Field(ge=-(2**15), lt=2**15)] | None = None
     show_country: bool | None = None
     custom_badge: UpdateCustomBadgeRequest | None = None
     disabled_comments: bool | None = None
@@ -151,7 +158,7 @@ class ChangeUsernameRequest(BaseModel):
 class ChangePasswordRequest(BaseModel):
     current_password: str
     new_password: str | None = None
-    new_email: str | None = None
+    new_email: Annotated[Latin1Str, Field(max_length=254)] | None = None
 
 
 class EmailResponse(BaseModel):
@@ -173,7 +180,7 @@ class LinkDiscordRequest(BaseModel):
 async def search_users(
     ctx: OptionalAuth,
     q: str = Query(..., min_length=1),
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
 ) -> Response:
     # Staff who manage users can find restricted players too, everyone else only sees public ones.
@@ -390,12 +397,14 @@ async def get_email(ctx: RequiresAuth) -> Response:
 
 @router.put("/me/password", response_model=response.BaseResponse[None])
 async def change_password(
+    request: Request,
     ctx: RequiresAuthTransaction,
     body: ChangePasswordRequest,
 ) -> Response:
     result = await users.change_password(
         ctx,
         ctx.user_id,
+        request.headers.get("Authorization", "")[7:],
         body.current_password,
         body.new_password or "",
         body.new_email,
@@ -553,7 +562,7 @@ class CommentResponse(BaseModel):
 async def list_profile_comments(
     ctx: OptionalAuth,
     user_id: int,
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
 ) -> Response:
     result = await comments.list_profile_comments(
@@ -761,7 +770,7 @@ def _sets_response(result: list[beatmaps.ProfileBeatmapSet]) -> Response:
 async def get_user_ranked_sets(
     ctx: RequiresContext,
     user_id: int,
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(5, ge=1, le=50),
 ) -> Response:
     result = await beatmaps.list_user_sets(ctx, user_id, "ranked", page, limit)
@@ -775,7 +784,7 @@ async def get_user_ranked_sets(
 async def get_user_mapped_sets(
     ctx: RequiresContext,
     user_id: int,
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(5, ge=1, le=50),
 ) -> Response:
     result = await beatmaps.list_user_sets(ctx, user_id, "mapped", page, limit)
@@ -791,7 +800,7 @@ async def get_user_most_played(
     user_id: int,
     mode: GameMode = Query(GameMode.STD),
     custom_mode: CustomMode = Query(CustomMode.VANILLA),
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(5, ge=1, le=50),
 ) -> Response:
     result = await beatmaps.get_user_most_played(

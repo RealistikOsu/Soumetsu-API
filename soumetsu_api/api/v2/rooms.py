@@ -14,6 +14,7 @@ from soumetsu_api.api.v2 import response
 from soumetsu_api.api.v2.context import RequiresContext
 from soumetsu_api.api.v2.ranked_play import BeatmapRefResponse
 from soumetsu_api.api.v2.ranked_play import UserRefResponse
+from soumetsu_api.constants import MAX_PAGE
 from soumetsu_api.services import rooms
 
 daily_router = APIRouter(prefix="/daily-challenge")
@@ -136,7 +137,7 @@ async def get_daily_scores(
     ctx: RequiresContext,
     day: date,
     source: Literal["lazer", "stable"] = "lazer",
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
 ) -> Response:
     result = await rooms.get_daily_scores(ctx, day, page, limit, source)
@@ -152,7 +153,7 @@ async def get_daily_scores(
 async def get_playlists(
     ctx: RequiresContext,
     status: Literal["active", "ended"] = "active",
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(20, ge=1, le=50),
 ) -> Response:
     result = await rooms.get_playlists(ctx, status, page, limit)
@@ -179,7 +180,7 @@ async def get_playlist_item_scores(
     ctx: RequiresContext,
     room_id: int,
     item_id: int,
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
 ) -> Response:
     result = await rooms.get_playlist_item_scores(ctx, room_id, item_id, page, limit)

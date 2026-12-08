@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from typing import override
 
@@ -67,18 +68,25 @@ class TeamResult:
 
 async def get_team(ctx: AbstractContext) -> TeamError.OnSuccess[TeamResult]:
     """Get all team groups with member card data."""
+    group_members = await asyncio.gather(
+        *(
+            ctx.badges.get_members(badge_id, limit=100, offset=0)
+            for badge_id in TEAM_GROUPS
+        ),
+    )
+    cards = await users.get_cards(
+        ctx,
+        list({member.user_id for rows in group_members for member in rows}),
+    )
+
     groups = []
 
-    for badge_id, group_name in TEAM_GROUPS.items():
-        # Get badge members
-        members_data = await ctx.badges.get_members(badge_id, limit=100, offset=0)
-
+    for (badge_id, group_name), members_data in zip(TEAM_GROUPS.items(), group_members):
         members = []
         for member in members_data:
-            # Get card data for each member using the users service
-            card_result = await users.get_card(ctx, member.user_id)
+            card_result = cards.get(member.user_id)
 
-            if isinstance(card_result, users.UserCard):
+            if card_result:
                 members.append(
                     TeamMemberResult(
                         id=card_result.id,

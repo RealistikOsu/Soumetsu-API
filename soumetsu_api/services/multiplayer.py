@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime
 from typing import override
@@ -286,8 +287,12 @@ def merge_events(
     users: dict[int, UserRef],
 ) -> list[MatchEvent]:
     events = list(simple)
+    by_game = defaultdict(list)
+    for score in scores:
+        by_game[score.game].append(score)
+
     for g in games:
-        detail = game_detail(g, scores, users)
+        detail = game_detail(g, by_game[g.game], users)
         events.append(MatchEvent(type="game", at=detail.started_at, game=detail))
         if detail.ended_at:
             events.append(
@@ -370,8 +375,10 @@ async def get_match(
     if not match:
         return MultiplayerError.MATCH_NOT_FOUND
 
-    summaries, roster, games = await _load(ctx, [match])
-    scores = await ctx.multiplayer.list_scores(match_id)
+    (summaries, roster, games), scores = await asyncio.gather(
+        _load(ctx, [match]),
+        ctx.multiplayer.list_scores(match_id),
+    )
 
     return MatchDetailResult(
         match=summaries[0],
@@ -393,9 +400,11 @@ async def get_match_events(
     if not match:
         return MultiplayerError.MATCH_NOT_FOUND
 
-    summaries, _, games = await _load(ctx, [match])
-    scores = await ctx.multiplayer.list_scores(match_id)
-    raw_events = await ctx.multiplayer.list_events(match_id)
+    (summaries, _, games), scores, raw_events = await asyncio.gather(
+        _load(ctx, [match]),
+        ctx.multiplayer.list_scores(match_id),
+        ctx.multiplayer.list_events(match_id),
+    )
 
     user_ids = {s.user_id for s in scores} | {
         e.user_id for e in raw_events if e.user_id is not None

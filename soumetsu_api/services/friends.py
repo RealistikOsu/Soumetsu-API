@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from typing import override
 
@@ -148,18 +149,18 @@ async def get_relationships(
         limit = 100
     offset = (page - 1) * limit
 
-    friends = await ctx.friends.get_friends(user_id, limit, offset)
-    followers = await ctx.friends.get_followers(user_id, limit, offset)
+    friends, followers = await asyncio.gather(
+        ctx.friends.get_friends(user_id, limit, offset),
+        ctx.friends.get_followers(user_id, limit, offset),
+    )
 
-    mutual_ids = []
-    for f in friends:
-        if await ctx.friends.is_mutual(user_id, f.user_id):
-            mutual_ids.append(f.user_id)
+    friend_ids = [f.user_id for f in friends]
+    following_back = await ctx.friends.filter_followers(user_id, friend_ids)
 
     return RelationshipsResult(
         friends=[_friend_to_result(f) for f in friends],
         followers=[_friend_to_result(f) for f in followers],
-        mutual=mutual_ids,
+        mutual=[i for i in friend_ids if i in following_back],
     )
 
 
@@ -173,8 +174,10 @@ async def get_follower_stats(
     ctx: AbstractContext,
     user_id: int,
 ) -> FriendError.OnSuccess[FollowerStatsResult]:
-    follower_count = await ctx.friends.get_follower_count(user_id)
-    friend_count = await ctx.friends.get_friend_count(user_id)
+    follower_count, friend_count = await asyncio.gather(
+        ctx.friends.get_follower_count(user_id),
+        ctx.friends.get_friend_count(user_id),
+    )
 
     return FollowerStatsResult(
         follower_count=follower_count,

@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from soumetsu_api.api.v2 import response
 from soumetsu_api.api.v2.context import RequiresAuth
 from soumetsu_api.api.v2.context import RequiresAuthTransaction
+from soumetsu_api.constants import MAX_PAGE
 from soumetsu_api.services import friends
 
 router = APIRouter(prefix="/users/me/friends")
@@ -41,7 +42,7 @@ def _to_response(f: friends.FriendResult) -> FriendResponse:
 @router.get("/", response_model=response.BaseResponse[list[FriendResponse]])
 async def get_friends(
     ctx: RequiresAuth,
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
 ) -> Response:
     result = await friends.get_friends(ctx, ctx.user_id, page, limit)
@@ -56,7 +57,7 @@ async def get_friends(
 )
 async def get_relationships(
     ctx: RequiresAuth,
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
 ) -> Response:
     result = await friends.get_relationships(ctx, ctx.user_id, page, limit)

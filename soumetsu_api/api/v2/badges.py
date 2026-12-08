@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from soumetsu_api.api.v2 import response
 from soumetsu_api.api.v2.context import RequiresContext
+from soumetsu_api.constants import MAX_PAGE
 from soumetsu_api.services import badges
 
 router = APIRouter(prefix="/badges")
@@ -27,7 +28,7 @@ class BadgeMemberResponse(BaseModel):
 @router.get("/", response_model=response.BaseResponse[list[BadgeResponse]])
 async def get_badges(
     ctx: RequiresContext,
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
 ) -> Response:
     result = await badges.get_badges(ctx, page, limit)
@@ -62,7 +63,7 @@ async def get_badge(
 async def get_badge_members(
     ctx: RequiresContext,
     badge_id: int,
-    page: int = Query(1, ge=1),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
 ) -> Response:
     result = await badges.get_badge_members(ctx, badge_id, page, limit)

@@ -135,7 +135,7 @@ class AbstractContext(ABC):
 
     @property
     def admin(self) -> AdminRepository:
-        return AdminRepository(self._mysql)
+        return AdminRepository(self._mysql, self._redis)
 
     @property
     def badges(self) -> BadgesRepository:

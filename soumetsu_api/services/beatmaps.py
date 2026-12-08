@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import re
 from collections import Counter
 import time as time_module
@@ -360,16 +361,17 @@ async def get_rank_request_status(
     ctx: AbstractContext,
     user_id: int | None = None,
 ) -> BeatmapError.OnSuccess[RankRequestStatusResult]:
-    submitted_recent = await ctx.beatmaps.count_recent_rank_requests()
-
     if user_id is None:
         return RankRequestStatusResult(
-            submitted=submitted_recent,
+            submitted=await ctx.beatmaps.count_recent_rank_requests(),
             queue_size=settings.RANK_QUEUE_SIZE,
             can_submit=False,
         )
 
-    submitted_by_user = await ctx.beatmaps.count_user_recent_rank_requests(user_id)
+    submitted_recent, submitted_by_user = await asyncio.gather(
+        ctx.beatmaps.count_recent_rank_requests(),
+        ctx.beatmaps.count_user_recent_rank_requests(user_id),
+    )
     can_submit = (
         submitted_by_user < settings.RANK_REQUESTS_PER_USER
         and submitted_recent < settings.RANK_QUEUE_SIZE
@@ -396,8 +398,8 @@ async def check_rank_request(
     set_id: int,
 ) -> bool:
     """Check if a beatmapset has already been requested for ranking."""
-    existing = await ctx.beatmaps.find_rank_request_by_beatmap(set_id, "s")
-    return existing is not None
+    existing = await ctx.beatmaps.find_rank_request_by_beatmap(set_id)
+    return existing is not None and existing.request_type == "s"
 
 
 BEATMAP_URL_PATTERN = re.compile(
@@ -454,8 +456,10 @@ async def submit_rank_request(
         return BeatmapError.INVALID_URL
 
     request_type, beatmap_id = parsed
+    if beatmap_id >= 2**31:
+        return BeatmapError.INVALID_URL
 
-    existing = await ctx.beatmaps.find_rank_request_by_beatmap(beatmap_id, request_type)
+    existing = await ctx.beatmaps.find_rank_request_by_beatmap(beatmap_id)
     if existing:
         return BeatmapError.ALREADY_REQUESTED
 
@@ -490,8 +494,10 @@ async def list_rank_requests(
         limit = 50
     offset = (page - 1) * limit
 
-    rows = await ctx.beatmaps.list_pending_rank_requests(limit + 1, offset)
-    total = await ctx.beatmaps.count_pending_rank_requests()
+    rows, total = await asyncio.gather(
+        ctx.beatmaps.list_pending_rank_requests(limit + 1, offset),
+        ctx.beatmaps.count_pending_rank_requests(),
+    )
 
     has_more = len(rows) > limit
     rows = rows[:limit]

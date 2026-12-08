@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from enum import IntEnum
 
+# Far past any real page, and keeps (page - 1) * limit within what MySQL and Redis accept.
+MAX_PAGE = 1_000_000_000
+
 
 class GameMode(IntEnum):
     """osu! game modes."""

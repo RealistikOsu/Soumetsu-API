@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import re
 from dataclasses import dataclass
 from typing import override
 
@@ -14,10 +13,13 @@ from soumetsu_api.constants import is_valid_mode
 from soumetsu_api.resources.discord_oauth import DiscordOAuthData
 from soumetsu_api.resources.sessions import SessionData
 from soumetsu_api.resources.users import ClanInfo
+from soumetsu_api.resources.users import User
 from soumetsu_api.services._common import AbstractContext
 from soumetsu_api.services._common import ServiceError
+from soumetsu_api.services.auth import AuthError
 from soumetsu_api.utilities import crypto
 from soumetsu_api.utilities import privileges
+from soumetsu_api.utilities import validation
 from soumetsu_api.utilities.images import validate_image_magic
 
 
@@ -147,31 +149,63 @@ async def get_card(
     if not privileges.can_view(user.id, user_privs, viewer):
         return UserError.USER_RESTRICTED
 
-    pref = await ctx.user_stats.get_preferred_mode_stats(user_id)
-    mode = pref.mode if pref else 0
-    custom_mode = pref.custom_mode if pref else 0
+    cards = await _build_cards(ctx, [user])
+    return cards[0]
 
-    global_rank = await ctx.leaderboard.get_user_global_rank(user_id, mode, custom_mode)
-    country_rank = await ctx.leaderboard.get_user_country_rank(
-        user_id,
-        mode,
-        custom_mode,
-        user.country,
+
+async def get_cards(ctx: AbstractContext, user_ids: list[int]) -> dict[int, UserCard]:
+    """Cards for those of the users that the public may view."""
+    found = [
+        user
+        for user in await ctx.users.find_by_ids(user_ids)
+        if privileges.can_view(
+            user.id,
+            privileges.UserPrivileges(user.privileges),
+            None,
+        )
+    ]
+    return {card.id: card for card in await _build_cards(ctx, found)}
+
+
+async def _build_cards(ctx: AbstractContext, found: list[User]) -> list[UserCard]:
+    prefs = await ctx.user_stats.get_preferred_mode_stats([user.id for user in found])
+    modes = [
+        (pref.mode, pref.custom_mode) if (pref := prefs.get(user.id)) else (0, 0)
+        for user in found
+    ]
+    ranks = await ctx.leaderboard.get_user_ranks(
+        [
+            (user.id, mode, custom_mode, country)
+            for user, (mode, custom_mode) in zip(found, modes)
+            for country in (None, user.country)
+        ],
     )
 
-    return UserCard(
-        id=user.id,
-        username=user.username,
-        country=user.country,
-        privileges=user.privileges,
-        global_rank=global_rank,
-        country_rank=country_rank,
-        is_online=False,  # TODO: check bancho presence
-        pp=pref.pp if pref else 0,
-        accuracy=pref.accuracy if pref else 0.0,
-        mode=mode,
-        custom_mode=custom_mode,
-    )
+    cards = []
+    for user, (mode, custom_mode), global_rank, country_rank in zip(
+        found,
+        modes,
+        ranks[::2],
+        ranks[1::2],
+    ):
+        pref = prefs.get(user.id)
+        cards.append(
+            UserCard(
+                id=user.id,
+                username=user.username,
+                country=user.country,
+                privileges=user.privileges,
+                global_rank=global_rank,
+                country_rank=country_rank,
+                is_online=False,  # TODO: check bancho presence
+                pp=pref.pp if pref else 0,
+                accuracy=pref.accuracy if pref else 0.0,
+                mode=mode,
+                custom_mode=custom_mode,
+            ),
+        )
+
+    return cards
 
 
 async def get_profile(
@@ -201,15 +235,18 @@ async def get_profile(
 
     (
         stats,
-        global_rank,
-        country_rank,
+        (global_rank, country_rank),
         first_places,
         clan_info,
         discord,
     ) = await asyncio.gather(
         ctx.user_stats.get_stats(user_id, mode, custom_mode),
-        ctx.leaderboard.get_user_global_rank(user_id, mode, custom_mode),
-        ctx.leaderboard.get_user_country_rank(user_id, mode, custom_mode, user.country),
+        ctx.leaderboard.get_user_ranks(
+            [
+                (user_id, mode, custom_mode, None),
+                (user_id, mode, custom_mode, user.country),
+            ],
+        ),
         ctx.user_stats.get_first_place_count(user_id, mode, custom_mode),
         ctx.users.get_clan_info(user_id),
         discord_link(),
@@ -402,7 +439,9 @@ async def change_username(
     user_id: int,
     new_username: str,
 ) -> UserError.OnSuccess[None]:
-    if not re.match(r"^[\w \[\]-]{2,15}$", new_username):
+    try:
+        validation.validate_username(new_username)
+    except validation.ValidationError:
         return UserError.USERNAME_RESERVED
 
     user = await ctx.users.find_by_id(user_id)
@@ -492,6 +531,7 @@ async def get_email(
 async def change_password(
     ctx: AbstractContext,
     user_id: int,
+    session_token: str,
     current_password: str,
     new_password: str,
     new_email: str | None = None,
@@ -510,11 +550,18 @@ async def change_password(
         if not crypto.verify_password_md5(md5_pass, stored_hash):
             return UserError.INVALID_PASSWORD
 
+    if new_email:
+        current_email = await ctx.users.get_email(user_id) or ""
+        if new_email.lower() != current_email.lower():
+            if await ctx.users.email_exists(new_email):
+                return AuthError.EMAIL_TAKEN
+
     if new_password:
         if len(new_password) < 8:
             return UserError.WEAK_PASSWORD
         new_hash = await crypto.hash_password(new_password)
         await ctx.users.update_password(user_id, new_hash)
+        await ctx.sessions.delete_all_for_user(user_id, keep_token=session_token)
 
     if new_email:
         await ctx.users.update_email(user_id, new_email)

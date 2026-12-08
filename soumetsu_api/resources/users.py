@@ -6,6 +6,7 @@ from pydantic import BaseModel
 
 from soumetsu_api.adapters.mysql import ImplementsMySQL
 from soumetsu_api.constants import STATS_TABLES
+from soumetsu_api.utilities.validation import fits_latin1
 from soumetsu_api.utilities.validation import safe_username
 
 
@@ -54,7 +55,23 @@ class UserRepository:
         )
         return User(**row) if row else None
 
+    async def find_by_ids(self, user_ids: list[int]) -> list[User]:
+        if not user_ids:
+            return []
+
+        placeholders = ", ".join(f":id_{i}" for i in range(len(user_ids)))
+        rows = await self._mysql.fetch_all(
+            f"""SELECT id, username, username_safe, privileges, country,
+                       register_datetime as registered_at, latest_activity, coins
+                FROM users WHERE id IN ({placeholders}) AND deleted = 0""",
+            {f"id_{i}": user_id for i, user_id in enumerate(user_ids)},
+        )
+        return [User(**row) for row in rows]
+
     async def find_by_username(self, username: str) -> User | None:
+        if not fits_latin1(username):
+            return None
+
         username_safe = safe_username(username)
         row = await self._mysql.fetch_one(
             """SELECT id, username, username_safe, privileges, country,
@@ -65,6 +82,9 @@ class UserRepository:
         return User(**row) if row else None
 
     async def find_for_login(self, identifier: str) -> UserForLogin | None:
+        if not fits_latin1(identifier):
+            return None
+
         if "@" in identifier:
             row = await self._mysql.fetch_one(
                 """SELECT id, username, username_safe, password_md5,
@@ -154,6 +174,9 @@ class UserRepository:
         offset: int,
         include_restricted: bool = False,
     ) -> list[User]:
+        if not fits_latin1(query):
+            return []
+
         username_pattern = f"%{query}%"
         visibility = "" if include_restricted else "AND privileges & 1 = 1"
         rows = await self._mysql.fetch_all(

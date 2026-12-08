@@ -1,12 +1,17 @@
 from __future__ import annotations
 
+from datetime import UTC
+from datetime import datetime
+
 from fastapi import APIRouter
 from fastapi import Query
 from fastapi import Response
 from pydantic import BaseModel
 
+from soumetsu_api.api.v2.context import HTTPContext
 from soumetsu_api.api.v2.context import RequiresContext
 from soumetsu_api.resources.beatmaps import BeatmapData
+from soumetsu_api.resources.users import User
 from soumetsu_api.utilities import privileges
 
 router = APIRouter(prefix="/peppy")
@@ -156,6 +161,19 @@ def _mode_from_param(m: int | None) -> int:
     return m
 
 
+def _osu_date(timestamp: int) -> str:
+    return datetime.fromtimestamp(timestamp, UTC).strftime("%Y-%m-%d %H:%M:%S")
+
+
+# "u" is an id or a username, and "type" says which when digits alone cannot.
+async def _find_user(ctx: HTTPContext, u: str, kind: str | None) -> User | None:
+    if kind != "string" and u.isdecimal():
+        return await ctx.users.find_by_id(int(u))
+    if kind == "id":
+        return None
+    return await ctx.users.find_by_username(u)
+
+
 def _beatmap_to_full_response(beatmap: BeatmapData) -> PeppyBeatmapResponse:
     return PeppyBeatmapResponse(
         beatmap_id=str(beatmap.beatmap_id),
@@ -175,7 +193,7 @@ def _beatmap_to_full_response(beatmap: BeatmapData) -> PeppyBeatmapResponse:
         count_spinner="0",
         submit_date="",
         approved_date="",
-        last_update=str(beatmap.latest_update),
+        last_update=_osu_date(beatmap.updated_at),
         artist="",
         artist_unicode="",
         title=beatmap.song_name,
@@ -240,10 +258,7 @@ async def get_user(
 
     mode = _mode_from_param(m)
 
-    if type == "id" or u.isdigit():
-        user = await ctx.users.find_by_id(int(u))
-    else:
-        user = await ctx.users.find_by_username(u)
+    user = await _find_user(ctx, u, type)
 
     if not user:
         return Response(content="[]", media_type="application/json")
@@ -259,7 +274,7 @@ async def get_user(
         PeppyUserResponse(
             user_id=str(user.id),
             username=user.username,
-            join_date=str(user.register_datetime),
+            join_date=_osu_date(user.registered_at),
             count300=str(stats.total_hits if stats else 0),
             count100="0",
             count50="0",
@@ -338,7 +353,7 @@ async def get_scores(
     k: str = Query(...),
     b: int = Query(...),
     m: int | None = Query(None),
-    limit: int = Query(50),
+    limit: int = Query(50, ge=0),
 ) -> Response:
     mode = _mode_from_param(m)
 
@@ -350,35 +365,33 @@ async def get_scores(
         beatmap.beatmap_md5,
         mode,
         0,
-        limit,
+        min(limit, 100),
         0,
         dodge_the_beat=beatmap.dodge_the_beat,
     )
 
-    results = []
-    for s in scores:
-        user = await ctx.users.find_by_id(s.player_id)
-        results.append(
-            PeppyScoreResponse(
-                score_id=str(s.id),
-                score=str(s.score),
-                username=user.username if user else "Unknown",
-                count300=str(s.count_300),
-                count100=str(s.count_100),
-                count50=str(s.count_50),
-                countmiss=str(s.count_misses),
-                maxcombo=str(s.max_combo),
-                countkatu=str(s.count_katus),
-                countgeki=str(s.count_gekis),
-                perfect="1" if s.full_combo else "0",
-                enabled_mods=str(s.mods),
-                user_id=str(s.player_id),
-                date=s.submitted_at,
-                rank="",
-                pp=str(s.pp),
-                replay_available="0",
-            ),
+    results = [
+        PeppyScoreResponse(
+            score_id=str(s.id),
+            score=str(s.score),
+            username=s.player.username,
+            count300=str(s.count_300),
+            count100=str(s.count_100),
+            count50=str(s.count_50),
+            countmiss=str(s.count_misses),
+            maxcombo=str(s.max_combo),
+            countkatu=str(s.count_katus),
+            countgeki=str(s.count_gekis),
+            perfect="1" if s.full_combo else "0",
+            enabled_mods=str(s.mods),
+            user_id=str(s.player_id),
+            date=_osu_date(s.submitted_at),
+            rank="",
+            pp=str(s.pp),
+            replay_available="0",
         )
+        for s in scores
+    ]
 
     json_items = ",".join(r.model_dump_json() for r in results)
     return Response(
@@ -393,15 +406,12 @@ async def get_user_best(
     k: str = Query(...),
     u: str = Query(...),
     m: int | None = Query(None),
-    limit: int = Query(10),
+    limit: int = Query(10, ge=0),
     type: str | None = Query(None),
 ) -> Response:
     mode = _mode_from_param(m)
 
-    if type == "id" or u.isdigit():
-        user = await ctx.users.find_by_id(int(u))
-    else:
-        user = await ctx.users.find_by_username(u)
+    user = await _find_user(ctx, u, type)
 
     if not user:
         return Response(content="[]", media_type="application/json")
@@ -427,7 +437,7 @@ async def get_user_best(
             perfect="1" if s.full_combo else "0",
             enabled_mods=str(s.mods),
             user_id=str(user.id),
-            date=s.submitted_at,
+            date=_osu_date(s.submitted_at),
             rank="",
             pp=str(s.pp),
             replay_available="0",
@@ -448,15 +458,12 @@ async def get_user_recent(
     k: str = Query(...),
     u: str = Query(...),
     m: int | None = Query(None),
-    limit: int = Query(10),
+    limit: int = Query(10, ge=0),
     type: str | None = Query(None),
 ) -> Response:
     mode = _mode_from_param(m)
 
-    if type == "id" or u.isdigit():
-        user = await ctx.users.find_by_id(int(u))
-    else:
-        user = await ctx.users.find_by_username(u)
+    user = await _find_user(ctx, u, type)
 
     if not user:
         return Response(content="[]", media_type="application/json")
@@ -482,7 +489,7 @@ async def get_user_recent(
             perfect="1" if s.full_combo else "0",
             enabled_mods=str(s.mods),
             user_id=str(user.id),
-            date=s.submitted_at,
+            date=_osu_date(s.submitted_at),
             rank="",
             pp=str(s.pp),
             replay_available="0",
