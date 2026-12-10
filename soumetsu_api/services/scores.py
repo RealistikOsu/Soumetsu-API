@@ -282,6 +282,9 @@ async def get_player_recent(
     exclude_failed: bool = False,
     viewer: SessionData | None = None,
 ) -> ScoreError.OnSuccess[list[ScoreWithBeatmapResult]]:
+    if not await is_board_offered(ctx, custom_mode):
+        return ScoreError.INVALID_CUSTOM_MODE
+
     user = await ctx.users.find_by_id(player_id)
     if not user:
         return ScoreError.USER_NOT_FOUND

@@ -172,3 +172,37 @@ def test_classic_is_added_to_a_sent_mod_list_once() -> None:
 
     assert with_classic(64, sent) == [Mod(acronym="CL"), *sent]
     assert with_classic(64, with_classic(64, sent)) == [Mod(acronym="CL"), *sent]
+
+
+async def test_overall_recent_mixes_both_clients_newest_first(
+    mock_mysql: MockMySQLAdapter,
+) -> None:
+    beatmap = {
+        "beatmap_id": 1,
+        "beatmapset_id": 1,
+        "song_name": "x",
+        "difficulty": 5.0,
+        "ranked": 2,
+    }
+    mock_mysql.set_result(
+        "recent_plays",
+        [
+            {"custom_mode": 3, "id": 1_500_000_001, "standardised_score": None},
+            {"custom_mode": 0, "id": 7, "standardised_score": 950_000},
+        ],
+    )
+    mock_mysql.set_result("FROM scores s", [{**STABLE_ROW, **beatmap}])
+    mock_mysql.set_result(
+        "FROM lazer_scores l",
+        [{**LAZER_ROW, "id": 1_500_000_001, **beatmap}],
+    )
+
+    lazer, stable = await ScoresRepository(mock_mysql).list_player_recent(
+        5,
+        0,
+        OverallMode.VANILLA,
+    )
+
+    assert (lazer.custom_mode, lazer.id) == (3, 1_500_000_001)
+    assert (stable.custom_mode, stable.id, stable.score) == (0, 7, 950_000)
+    assert [mod.acronym for mod in stable.mods_json] == ["CL", "HD"]

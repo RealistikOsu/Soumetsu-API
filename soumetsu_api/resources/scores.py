@@ -651,10 +651,59 @@ class ScoresRepository:
                 "offset": offset,
             },
         )
+        return await self._load_overall(ranked, variant)
 
+    async def _list_overall_recent(
+        self,
+        player_id: int,
+        mode: int,
+        variant: int,
+        limit: int,
+        offset: int,
+        exclude_failed: bool,
+    ) -> list[ScoreWithBeatmap]:
+        """Both clients' plays, newest first. Ids of the two tables don't follow one clock, so they are ordered by
+        time, and each side only reads as far as the page reaches."""
+        lazer_mode = CustomMode.LAZER + variant
+        stable_passed = "AND s.completed >= 2" if exclude_failed else ""
+        lazer_passed = "AND l.passed = 1" if exclude_failed else ""
+        played = await self._mysql.fetch_all(
+            f"""SELECT custom_mode, id, standardised_score FROM (
+                    (SELECT {variant} AS custom_mode, s.id, s.standardised_score, s.time AS played_at
+                     FROM {SCORE_TABLES[variant]} s
+                     WHERE s.userid = :player_id AND s.play_mode = :mode {stable_passed}
+                     ORDER BY s.id DESC
+                     LIMIT :reach)
+                    UNION ALL
+                    (SELECT {lazer_mode}, l.id, NULL, UNIX_TIMESTAMP(l.ended_at)
+                     FROM lazer_scores l
+                     WHERE l.user_id = :player_id AND l.ruleset_id = :mode
+                       AND l.variant = :variant {lazer_passed}
+                     ORDER BY l.id DESC
+                     LIMIT :reach)
+                ) recent_plays
+                ORDER BY played_at DESC, id DESC
+                LIMIT :limit OFFSET :offset""",
+            {
+                "player_id": player_id,
+                "mode": mode,
+                "variant": variant,
+                "reach": offset + limit,
+                "limit": limit,
+                "offset": offset,
+            },
+        )
+        return await self._load_overall(played, variant)
+
+    async def _load_overall(
+        self, rows: list[dict], variant: int
+    ) -> list[ScoreWithBeatmap]:
+        """Loads overall list entries (custom mode, id and standardised score) in their order. Stable plays are
+        shown as on the overall map board."""
+        lazer_mode = CustomMode.LAZER + variant
         found = {}
         for custom_mode in (variant, lazer_mode):
-            ids = [r["id"] for r in ranked if r["custom_mode"] == custom_mode]
+            ids = [r["id"] for r in rows if r["custom_mode"] == custom_mode]
             if not ids:
                 continue
             for score in await self.list_with_beatmap(ids, custom_mode):
@@ -663,7 +712,7 @@ class ScoresRepository:
                 )
 
         scores = []
-        for row in ranked:
+        for row in rows:
             score = found[row["custom_mode"], row["id"]]
             if row["custom_mode"] == variant:
                 converted = row["standardised_score"]
@@ -888,6 +937,16 @@ class ScoresRepository:
                 player_id,
                 mode,
                 LAZER_VARIANTS[custom_mode],
+                limit,
+                offset,
+                exclude_failed,
+            )
+
+        if custom_mode in OVERALL_VARIANTS:
+            return await self._list_overall_recent(
+                player_id,
+                mode,
+                OVERALL_VARIANTS[custom_mode],
                 limit,
                 offset,
                 exclude_failed,
