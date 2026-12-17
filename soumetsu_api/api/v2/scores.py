@@ -406,7 +406,9 @@ class LazerScoreDetailResponse(BaseModel):
     response_model=response.BaseResponse[LazerScoreDetailResponse],
 )
 async def get_score_detail(ctx: RequiresContext, score_id: int) -> Response:
-    result = response.unwrap(await scores.get_score_detail(ctx, score_id))
+    result = response.unwrap(
+        await scores.get_score_detail(ctx, score_id, viewer=ctx.session)
+    )
     s = result.score
     source = "lazer" if custom_mode_of(score_id) == CustomMode.LAZER else "stable"
 
