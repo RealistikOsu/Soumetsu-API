@@ -26,7 +26,7 @@ class AchievementsRepository:
     async def get_all(self) -> list[AchievementData]:
         rows = await self._mysql.fetch_all(
             """SELECT id, name, `desc` as description, file
-               FROM ussr_achievements
+               FROM achievements
                ORDER BY id ASC""",
             {},
         )
