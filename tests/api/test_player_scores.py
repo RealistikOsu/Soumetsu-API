@@ -13,3 +13,10 @@ async def test_recent_takes_the_overall_modes_best_does(
 
     assert recent.status_code != 422
     assert recent.status_code == best.status_code
+
+
+@pytest.mark.asyncio
+async def test_score_detail_reads_the_session(test_client: AsyncClient) -> None:
+    response = await test_client.get("/api/v2/scores/1/detail")
+
+    assert response.status_code != 500

@@ -405,7 +405,7 @@ class LazerScoreDetailResponse(BaseModel):
     "/scores/{score_id}/detail",
     response_model=response.BaseResponse[LazerScoreDetailResponse],
 )
-async def get_score_detail(ctx: RequiresContext, score_id: int) -> Response:
+async def get_score_detail(ctx: OptionalAuth, score_id: int) -> Response:
     result = response.unwrap(
         await scores.get_score_detail(ctx, score_id, viewer=ctx.session)
     )
