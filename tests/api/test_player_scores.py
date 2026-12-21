@@ -5,7 +5,7 @@ from httpx import AsyncClient
 @pytest.mark.asyncio
 @pytest.mark.parametrize("custom_mode", [6, 7, 8])
 async def test_recent_takes_the_overall_modes_best_does(
-    test_client: AsyncClient, custom_mode: int
+    test_client: AsyncClient, custom_mode: int,
 ) -> None:
     query = f"mode=0&custom_mode={custom_mode}"
     best = await test_client.get(f"/api/v2/users/9/scores/best?{query}")

@@ -10,8 +10,8 @@ from pydantic import computed_field
 from pydantic import field_validator
 
 from soumetsu_api.adapters.mysql import ImplementsMySQL
-from soumetsu_api.constants import OVERALL_VARIANTS
 from soumetsu_api.constants import LAZER_VARIANTS
+from soumetsu_api.constants import OVERALL_VARIANTS
 from soumetsu_api.constants import CustomMode
 from soumetsu_api.constants import custom_mode_of
 from soumetsu_api.resources.ranked_play import stars_for
@@ -263,7 +263,8 @@ _MODS = TypeAdapter(list[Mod])
 
 def avoided_counts(row: dict) -> dict:
     """A dodge the beat play with the objects the player avoided as the ones they hit, which is how the game
-    shows it, so the grade and statistics agree with the accuracy that is stored for it."""
+    shows it, so the grade and statistics agree with the accuracy that is stored for it.
+    """
     return {
         **row,
         "count_300": row["count_misses"],
@@ -532,7 +533,7 @@ class ScoresRepository:
     ) -> list[ScoreWithBeatmap]:
         if custom_mode in LAZER_VARIANTS:
             return await self._list_lazer_with_beatmap(
-                score_ids, LAZER_VARIANTS[custom_mode]
+                score_ids, LAZER_VARIANTS[custom_mode],
             )
 
         table = self._get_table(custom_mode)
@@ -571,12 +572,12 @@ class ScoresRepository:
     ) -> list[ScoreWithBeatmap]:
         if custom_mode in LAZER_VARIANTS:
             return await self._list_lazer_best(
-                player_id, mode, LAZER_VARIANTS[custom_mode], limit, offset
+                player_id, mode, LAZER_VARIANTS[custom_mode], limit, offset,
             )
 
         if custom_mode in OVERALL_VARIANTS:
             return await self._list_overall_best(
-                player_id, mode, OVERALL_VARIANTS[custom_mode], limit, offset
+                player_id, mode, OVERALL_VARIANTS[custom_mode], limit, offset,
             )
 
         table = self._get_table(custom_mode)
@@ -613,7 +614,7 @@ class ScoresRepository:
         return [ScoreWithBeatmap(**row) for row in rows]
 
     async def _list_overall_best(
-        self, player_id: int, mode: int, variant: int, limit: int, offset: int
+        self, player_id: int, mode: int, variant: int, limit: int, offset: int,
     ) -> list[ScoreWithBeatmap]:
         """The player's best play by pp on each map, whether stable or lazer set it, as the overall pp counts
         them. This only finds the ids, and each client's own query loads its scores. Stable plays are shown as on
@@ -696,7 +697,7 @@ class ScoresRepository:
         return await self._load_overall(played, variant)
 
     async def _load_overall(
-        self, rows: list[dict], variant: int
+        self, rows: list[dict], variant: int,
     ) -> list[ScoreWithBeatmap]:
         """Loads overall list entries (custom mode, id and standardised score) in their order. Stable plays are
         shown as on the overall map board."""
@@ -708,7 +709,7 @@ class ScoresRepository:
                 continue
             for score in await self.list_with_beatmap(ids, custom_mode):
                 found[custom_mode, score.id] = score.model_copy(
-                    update={"custom_mode": int(custom_mode)}
+                    update={"custom_mode": int(custom_mode)},
                 )
 
         scores = []
@@ -721,13 +722,13 @@ class ScoresRepository:
                         "mods_json": with_classic(score.mods, score.mods_json),
                         # An unconverted play still counts towards pp, so it stays listed with its own score.
                         "score": score.score if converted is None else converted,
-                    }
+                    },
                 )
             scores.append(score)
         return scores
 
     async def _list_lazer_with_beatmap(
-        self, score_ids: list[int], variant: int
+        self, score_ids: list[int], variant: int,
     ) -> list[ScoreWithBeatmap]:
         placeholders = ", ".join(f":id{i}" for i in range(len(score_ids)))
         rows = await self._mysql.fetch_all(
@@ -750,7 +751,7 @@ class ScoresRepository:
         return [ScoreWithBeatmap(**lazer_score_row_to_data(dict(r))) for r in rows]
 
     async def _list_lazer_best(
-        self, player_id: int, mode: int, variant: int, limit: int, offset: int
+        self, player_id: int, mode: int, variant: int, limit: int, offset: int,
     ) -> list[ScoreWithBeatmap]:
         rows = await self._mysql.fetch_all(
             # A play is the player's best on its map when no other play of theirs beats it, so this walks their
@@ -810,7 +811,7 @@ class ScoresRepository:
         return [ScoreWithBeatmap(**lazer_score_row_to_data(dict(r))) for r in rows]
 
     async def _list_lazer_top_plays(
-        self, mode: int, variant: int, limit: int, offset: int
+        self, mode: int, variant: int, limit: int, offset: int,
     ) -> list[ScoreTopPlay]:
         rows = await self._mysql.fetch_all(
             f"{_lazer_top_plays_select(mode)} LIMIT :limit OFFSET :offset",
@@ -819,7 +820,7 @@ class ScoresRepository:
         return [ScoreTopPlay(**lazer_score_row_to_data(dict(r))) for r in rows]
 
     async def _list_lazer_beatmap_scores(
-        self, beatmap_md5: str, mode: int, variant: int, limit: int, offset: int
+        self, beatmap_md5: str, mode: int, variant: int, limit: int, offset: int,
     ) -> list[ScoreWithPlayer]:
         rows = await self._mysql.fetch_all(
             f"""SELECT * FROM (
@@ -1122,7 +1123,7 @@ class ScoresRepository:
     ) -> list[ScoreTopPlay]:
         if custom_mode in LAZER_VARIANTS:
             return await self._list_lazer_top_plays(
-                mode, LAZER_VARIANTS[custom_mode], limit, offset
+                mode, LAZER_VARIANTS[custom_mode], limit, offset,
             )
 
         table = self._get_table(custom_mode)
@@ -1229,7 +1230,7 @@ class ScoresRepository:
         plays.extend(
             ScoreTopPlayWithMode(**lazer_score_row_to_data(dict(r)))
             for r in sorted(
-                lazer_rows, key=lambda r: (r["custom_mode"], r["play_mode"])
+                lazer_rows, key=lambda r: (r["custom_mode"], r["play_mode"]),
             )
         )
 
@@ -1246,12 +1247,12 @@ class ScoresRepository:
     ) -> list[ScoreWithPlayer]:
         if custom_mode in LAZER_VARIANTS:
             return await self._list_lazer_beatmap_scores(
-                beatmap_md5, mode, LAZER_VARIANTS[custom_mode], limit, offset
+                beatmap_md5, mode, LAZER_VARIANTS[custom_mode], limit, offset,
             )
 
         if custom_mode in OVERALL_VARIANTS:
             return await self._list_overall_beatmap_scores(
-                beatmap_md5, mode, OVERALL_VARIANTS[custom_mode], limit, offset
+                beatmap_md5, mode, OVERALL_VARIANTS[custom_mode], limit, offset,
             )
 
         table = self._get_table(custom_mode)
@@ -1284,10 +1285,11 @@ class ScoresRepository:
         return [stable_board_row_to_score(row) for row in rows]
 
     async def _list_overall_beatmap_scores(
-        self, beatmap_md5: str, mode: int, variant: int, limit: int, offset: int
+        self, beatmap_md5: str, mode: int, variant: int, limit: int, offset: int,
     ) -> list[ScoreWithPlayer]:
         """One entry per player, the better of their stable best and their lazer plays. Stable plays compete with
-        their score converted to lazer's scoring, so one that hasn't been converted yet is left off."""
+        their score converted to lazer's scoring, so one that hasn't been converted yet is left off.
+        """
         lazer_mode = CustomMode.LAZER + variant
         order = overall_board_order(variant)
         ranked = await self._mysql.fetch_all(
@@ -1341,7 +1343,7 @@ class ScoresRepository:
             for row in rows:
                 score = stable_board_row_to_score(row)
                 found[variant, score.id] = score.model_copy(
-                    update={"mods_json": with_classic(score.mods, score.mods_json)}
+                    update={"mods_json": with_classic(score.mods, score.mods_json)},
                 )
 
         lazer_ids = [r["id"] for r in ranked if r["custom_mode"] == lazer_mode]
@@ -1361,7 +1363,7 @@ class ScoresRepository:
 
         return [
             found[r["custom_mode"], r["id"]].model_copy(
-                update={"score": r["score"], "custom_mode": int(r["custom_mode"])}
+                update={"score": r["score"], "custom_mode": int(r["custom_mode"])},
             )
             for r in ranked
         ]

@@ -90,7 +90,7 @@ async def test_overall_modes_are_refused_while_off(
 
 
 async def test_overall_ranking_only_sorts_by_pp(
-    mock_context: MockContext, mock_mysql: MockMySQLAdapter
+    mock_context: MockContext, mock_mysql: MockMySQLAdapter,
 ) -> None:
     mock_mysql.set_result("system_settings", 1)
 
@@ -100,7 +100,7 @@ async def test_overall_ranking_only_sorts_by_pp(
 
 
 async def test_dodge_the_beat_maps_are_not_merged(
-    mock_context: MockContext, mock_mysql: MockMySQLAdapter
+    mock_context: MockContext, mock_mysql: MockMySQLAdapter,
 ) -> None:
     mock_mysql.set_result("system_settings", 1)
 
