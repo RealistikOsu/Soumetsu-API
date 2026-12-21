@@ -18,7 +18,7 @@ def legacy_mod_bits(raw_mods: str | list[dict[str, Any]]) -> int:
 
 
 def legacy_counts(
-    ruleset_id: int, raw_statistics: str | dict[str, int]
+    ruleset_id: int, raw_statistics: str | dict[str, int],
 ) -> dict[str, int]:
     """Lazer hit results as stable's count columns, for showing a lazer score like any other."""
     stats = (

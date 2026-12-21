@@ -32,7 +32,7 @@ DETAIL = LazerScoreDetailData(
     beatmap_md5="x",
     beatmap=None,
     player=LazerScorePlayerData(
-        id=13355, username="p", country="XX", privileges=RESTRICTED, last_active=1
+        id=13355, username="p", country="XX", privileges=RESTRICTED, last_active=1,
     ),
 )
 

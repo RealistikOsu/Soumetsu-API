@@ -508,7 +508,7 @@ class ScoreDetailResult:
 
 
 async def get_score_detail(
-    ctx: AbstractContext, score_id: int, *, viewer: SessionData | None = None
+    ctx: AbstractContext, score_id: int, *, viewer: SessionData | None = None,
 ) -> ScoreError.OnSuccess[ScoreDetailResult]:
     lazer = custom_mode_of(score_id) == CustomMode.LAZER
     score = await (
@@ -517,7 +517,7 @@ async def get_score_detail(
         else ctx.scores.find_stable_detail(score_id)
     )
     if not score or not privileges.can_view(
-        score.player.id, privileges.UserPrivileges(score.player.privileges), viewer
+        score.player.id, privileges.UserPrivileges(score.player.privileges), viewer,
     ):
         return ScoreError.SCORE_NOT_FOUND
 

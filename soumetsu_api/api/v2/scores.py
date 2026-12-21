@@ -265,7 +265,7 @@ async def get_player_best(
     limit: int = Query(50, ge=1, le=100),
 ) -> Response:
     result = await scores.get_player_best(
-        ctx, user_id, mode, custom_mode, page, limit, viewer=ctx.session
+        ctx, user_id, mode, custom_mode, page, limit, viewer=ctx.session,
     )
     result = response.unwrap(result)
 
@@ -407,7 +407,7 @@ class LazerScoreDetailResponse(BaseModel):
 )
 async def get_score_detail(ctx: OptionalAuth, score_id: int) -> Response:
     result = response.unwrap(
-        await scores.get_score_detail(ctx, score_id, viewer=ctx.session)
+        await scores.get_score_detail(ctx, score_id, viewer=ctx.session),
     )
     s = result.score
     source = "lazer" if custom_mode_of(score_id) == CustomMode.LAZER else "stable"
@@ -455,5 +455,5 @@ async def get_score_detail(ctx: OptionalAuth, score_id: int) -> Response:
                 privileges=s.player.privileges,
                 is_supporter=bool(s.player.privileges & UserPrivileges.DONOR),
             ),
-        )
+        ),
     )
