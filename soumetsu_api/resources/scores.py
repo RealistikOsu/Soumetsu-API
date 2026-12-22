@@ -671,12 +671,14 @@ class ScoresRepository:
             f"""SELECT custom_mode, id, standardised_score FROM (
                     (SELECT {variant} AS custom_mode, s.id, s.standardised_score, s.time AS played_at
                      FROM {SCORE_TABLES[variant]} s
+                     INNER JOIN beatmaps b ON b.beatmap_md5 = s.beatmap_md5
                      WHERE s.userid = :player_id AND s.play_mode = :mode {stable_passed}
                      ORDER BY s.id DESC
                      LIMIT :reach)
                     UNION ALL
                     (SELECT {lazer_mode}, l.id, NULL, UNIX_TIMESTAMP(l.ended_at)
                      FROM lazer_scores l
+                     INNER JOIN beatmaps b ON b.beatmap_md5 = l.beatmap_md5
                      WHERE l.user_id = :player_id AND l.ruleset_id = :mode
                        AND l.variant = :variant {lazer_passed}
                      ORDER BY l.id DESC
