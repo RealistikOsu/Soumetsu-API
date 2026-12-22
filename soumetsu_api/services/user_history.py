@@ -6,7 +6,9 @@ from typing import override
 
 from fastapi import status
 
+from soumetsu_api.constants import CustomMode
 from soumetsu_api.resources.sessions import SessionData
+from soumetsu_api.resources.user_history import UserHistoryData
 from soumetsu_api.services._common import AbstractContext
 from soumetsu_api.services._common import ServiceError
 from soumetsu_api.utilities import privileges
@@ -52,6 +54,26 @@ class PPHistoryResult:
     captured_at: str
 
 
+# The first history mode of each ruleset. Lazer has none, because its ranks aren't recorded on their own.
+_HISTORY_MODES = {
+    CustomMode.VANILLA: 0,
+    CustomMode.RELAX: 4,
+    CustomMode.AUTOPILOT: 7,
+}
+
+
+async def _get_history(
+    ctx: AbstractContext,
+    user_id: int,
+    mode: int,
+    custom_mode: int,
+) -> list[UserHistoryData]:
+    first = _HISTORY_MODES.get(CustomMode(custom_mode))
+    if first is None:
+        return []
+    return await ctx.user_history.get_history(user_id, first + mode)
+
+
 async def get_rank_history(
     ctx: AbstractContext,
     user_id: int,
@@ -67,9 +89,7 @@ async def get_rank_history(
     if not privileges.can_view(user.id, user_privs, viewer):
         return UserHistoryError.USER_RESTRICTED
 
-    # Mode combines mode and custom_mode: mode + custom_mode * 4
-    combined_mode = mode + custom_mode * 4
-    history = await ctx.user_history.get_history(user_id, combined_mode)
+    history = await _get_history(ctx, user_id, mode, custom_mode)
 
     return [
         RankHistoryResult(
@@ -96,8 +116,7 @@ async def get_pp_history(
     if not privileges.can_view(user.id, user_privs, viewer):
         return UserHistoryError.USER_RESTRICTED
 
-    combined_mode = mode + custom_mode * 4
-    history = await ctx.user_history.get_history(user_id, combined_mode)
+    history = await _get_history(ctx, user_id, mode, custom_mode)
 
     return [
         PPHistoryResult(

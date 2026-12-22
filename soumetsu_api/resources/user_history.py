@@ -30,6 +30,7 @@ class UserHistoryRepository:
                FROM user_profile_history
                WHERE user_id = :user_id
                AND mode = :mode
+               AND client = 0
                ORDER BY captured_at DESC
                LIMIT :limit""",
             {"user_id": user_id, "mode": mode, "limit": limit},
