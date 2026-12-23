@@ -17,6 +17,13 @@ class GameMode(IntEnum):
     MANIA = 3
 
 
+class ManiaKeys(IntEnum):
+    """The key counts mania has rankings of their own for."""
+
+    FOUR = 4
+    SEVEN = 7
+
+
 class CustomMode(IntEnum):
     """Custom game modes (vanilla, relax, autopilot and their lazer counterparts)."""
 
@@ -91,6 +98,11 @@ def is_valid_mode(mode: int) -> bool:
 def is_valid_custom_mode(custom_mode: int) -> bool:
     """Check if custom mode is valid (0-5)."""
     return 0 <= custom_mode <= 5
+
+
+def has_key_rankings(mode: int, custom_mode: int) -> bool:
+    """Only vanilla mania counts keys, on any client."""
+    return mode == GameMode.MANIA and custom_mode % 3 == 0
 
 
 def stats_params(mode: int, custom_mode: int) -> dict[str, int]:

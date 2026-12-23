@@ -20,6 +20,12 @@ class UserStatsData(BaseModel):
     level: int
 
 
+class ManiaKeyStats(BaseModel):
+    key_count: int
+    pp: int
+    accuracy: float
+
+
 class UserSettingsData(BaseModel):
     username_aka: str
     favourite_mode: int
@@ -78,6 +84,19 @@ class UserStatsRepository:
             {"user_id": user_id, **stats_params(mode, custom_mode)},
         )
         return UserStatsData(**row) if row else None
+
+    async def list_mania_key_stats(
+        self,
+        user_id: int,
+        client: int,
+    ) -> list[ManiaKeyStats]:
+        rows = await self._mysql.fetch_all(
+            """SELECT key_count, pp, accuracy FROM user_mania_key_stats
+               WHERE user_id = :user_id AND client = :client
+               ORDER BY key_count""",
+            {"user_id": user_id, "client": client},
+        )
+        return [ManiaKeyStats(**row) for row in rows]
 
     async def get_first_place_count(
         self,

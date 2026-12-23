@@ -61,8 +61,11 @@ def _build_leaderboard_key(
     custom_mode: int,
     mode: int,
     country: str | None = None,
+    keys: int | None = None,
 ) -> str:
     base_key = f"{LEADERBOARD_KEY_PREFIXES[custom_mode]}:{LEADERBOARD_MODES[mode]}"
+    if keys:
+        base_key += f"_{keys}k"
 
     if country:
         return f"{base_key}:{country.lower()}"
@@ -115,8 +118,9 @@ class LeaderboardRepository:
         custom_mode: int,
         limit: int = 50,
         offset: int = 0,
+        keys: int | None = None,
     ) -> list[LeaderboardEntry]:
-        key = _build_leaderboard_key(custom_mode, mode)
+        key = _build_leaderboard_key(custom_mode, mode, keys=keys)
         user_ids = await self._redis.zrevrange(key, offset, offset + limit - 1)
 
         if not user_ids:
@@ -127,6 +131,7 @@ class LeaderboardRepository:
             mode,
             custom_mode,
             offset,
+            keys,
         )
 
     async def get_country(
@@ -136,8 +141,9 @@ class LeaderboardRepository:
         custom_mode: int,
         limit: int = 50,
         offset: int = 0,
+        keys: int | None = None,
     ) -> list[LeaderboardEntry]:
-        key = _build_leaderboard_key(custom_mode, mode, country)
+        key = _build_leaderboard_key(custom_mode, mode, country, keys)
         user_ids = await self._redis.zrevrange(key, offset, offset + limit - 1)
 
         if not user_ids:
@@ -148,7 +154,7 @@ class LeaderboardRepository:
             mode,
             custom_mode,
             offset,
-            country=country,
+            keys,
         )
 
     async def get_user_global_rank(
@@ -166,12 +172,13 @@ class LeaderboardRepository:
     async def get_user_ranks(
         self,
         lookups: list[tuple[int, int, int, str | None]],
+        keys: int | None = None,
     ) -> list[int]:
         """Takes (user_id, mode, custom_mode, country) lookups in one round trip."""
 
         pipe = self._redis.pipeline(transaction=False)
         for user_id, mode, custom_mode, country in lookups:
-            key = _build_leaderboard_key(custom_mode, mode, country)
+            key = _build_leaderboard_key(custom_mode, mode, country, keys)
             pipe.zrevrank(key, str(user_id))
 
         return [0 if rank is None else rank + 1 for rank in await pipe.execute()]
@@ -191,24 +198,38 @@ class LeaderboardRepository:
         mode: int,
         custom_mode: int,
         base_offset: int,
-        country: str | None = None,
+        keys: int | None,
     ) -> list[LeaderboardEntry]:
         if not user_ids:
             return []
 
         placeholders = ", ".join(f":id_{i}" for i in range(len(user_ids)))
         params = {f"id_{i}": int(uid) for i, uid in enumerate(user_ids)}
-        params.update(stats_params(mode, custom_mode))
+        stats = stats_params(mode, custom_mode)
 
-        query = f"""
-            SELECT u.id, u.username, u.country, u.privileges,
-                   s.pp, s.accuracy, s.playcount, s.total_score, s.ranked_score,
-                   u.coins
-            FROM user_stats s
-            INNER JOIN users u ON s.user_id = u.id
-            WHERE s.user_id IN ({placeholders})
-            AND s.client = :client AND s.variant = :variant AND s.mode = :mode
-        """
+        if keys:
+            # Plays and score aren't counted by keys.
+            params.update(client=stats["client"], keys=keys)
+            query = f"""
+                SELECT u.id, u.username, u.country, u.privileges,
+                       s.pp, s.accuracy, 0 AS playcount, 0 AS total_score, 0 AS ranked_score,
+                       u.coins
+                FROM user_mania_key_stats s
+                INNER JOIN users u ON s.user_id = u.id
+                WHERE s.user_id IN ({placeholders})
+                AND s.client = :client AND s.key_count = :keys
+            """
+        else:
+            params.update(stats)
+            query = f"""
+                SELECT u.id, u.username, u.country, u.privileges,
+                       s.pp, s.accuracy, s.playcount, s.total_score, s.ranked_score,
+                       u.coins
+                FROM user_stats s
+                INNER JOIN users u ON s.user_id = u.id
+                WHERE s.user_id IN ({placeholders})
+                AND s.client = :client AND s.variant = :variant AND s.mode = :mode
+            """
 
         rows = await self._mysql.fetch_all(query, params)
         user_data = {row["id"]: row for row in rows}
@@ -220,6 +241,7 @@ class LeaderboardRepository:
         ]
         country_ranks = await self.get_user_ranks(
             [(row["id"], mode, custom_mode, row["country"]) for _, row in ranked],
+            keys,
         )
 
         entries = []

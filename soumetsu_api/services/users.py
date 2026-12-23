@@ -8,7 +8,10 @@ from fastapi import status
 
 from soumetsu_api import settings
 from soumetsu_api.adapters import discord as discord_oauth_client
+from soumetsu_api.constants import GameMode
+from soumetsu_api.constants import has_key_rankings
 from soumetsu_api.constants import is_valid_mode
+from soumetsu_api.constants import stats_params
 from soumetsu_api.resources.discord_oauth import DiscordOAuthData
 from soumetsu_api.resources.sessions import SessionData
 from soumetsu_api.resources.users import ClanInfo
@@ -280,6 +283,58 @@ async def get_profile(
             first_places=first_places,
         ),
     )
+
+
+@dataclass
+class ManiaKeyTotals:
+    keys: int
+    pp: int
+    accuracy: float
+    global_rank: int
+    country_rank: int
+
+
+async def get_mania_keys(
+    ctx: AbstractContext,
+    user_id: int,
+    custom_mode: int = 0,
+    viewer: SessionData | None = None,
+) -> UserError.OnSuccess[list[ManiaKeyTotals]]:
+    """The player's 4K and 7K totals, leaving out key counts they have no pp with."""
+    mode = GameMode.MANIA
+    if not has_key_rankings(mode, custom_mode) or not await is_board_offered(
+        ctx, custom_mode
+    ):
+        return UserError.INVALID_CUSTOM_MODE
+
+    user = await ctx.users.find_by_id(user_id)
+    if not user:
+        return UserError.USER_NOT_FOUND
+
+    user_privs = privileges.UserPrivileges(user.privileges)
+    if not privileges.can_view(user.id, user_privs, viewer):
+        return UserError.USER_RESTRICTED
+
+    client = stats_params(mode, custom_mode)["client"]
+    totals = []
+    for stats in await ctx.user_stats.list_mania_key_stats(user_id, client):
+        global_rank, country_rank = await ctx.leaderboard.get_user_ranks(
+            [
+                (user_id, mode, custom_mode, None),
+                (user_id, mode, custom_mode, user.country),
+            ],
+            stats.key_count,
+        )
+        totals.append(
+            ManiaKeyTotals(
+                keys=stats.key_count,
+                pp=stats.pp,
+                accuracy=stats.accuracy,
+                global_rank=global_rank,
+                country_rank=country_rank,
+            ),
+        )
+    return totals
 
 
 async def get_by_username(

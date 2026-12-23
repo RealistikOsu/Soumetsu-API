@@ -6,6 +6,7 @@ from typing import override
 from fastapi import status
 
 from soumetsu_api.constants import OVERALL_VARIANTS
+from soumetsu_api.constants import has_key_rankings
 from soumetsu_api.constants import is_valid_custom_mode
 from soumetsu_api.constants import is_valid_mode
 from soumetsu_api.resources.leaderboard import FirstPlaceEntry
@@ -18,6 +19,7 @@ from soumetsu_api.services._common import is_board_offered
 class LeaderboardError(ServiceError):
     INVALID_MODE = "invalid_mode"
     INVALID_CUSTOM_MODE = "invalid_custom_mode"
+    INVALID_KEYS = "invalid_keys"
 
     @override
     def service(self) -> str:
@@ -26,7 +28,11 @@ class LeaderboardError(ServiceError):
     @override
     def status_code(self) -> int:
         match self:
-            case LeaderboardError.INVALID_MODE | LeaderboardError.INVALID_CUSTOM_MODE:
+            case (
+                LeaderboardError.INVALID_MODE
+                | LeaderboardError.INVALID_CUSTOM_MODE
+                | LeaderboardError.INVALID_KEYS
+            ):
                 return status.HTTP_400_BAD_REQUEST
             case _:
                 return status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -104,6 +110,7 @@ async def get_global(
     page: int = 1,
     limit: int = 50,
     sort: str = "pp",
+    keys: int | None = None,
 ) -> LeaderboardError.OnSuccess[list[LeaderboardEntryResult]]:
     if not is_valid_mode(mode):
         return LeaderboardError.INVALID_MODE
@@ -115,12 +122,17 @@ async def get_global(
     if custom_mode in OVERALL_VARIANTS and sort != "pp":
         return LeaderboardError.INVALID_CUSTOM_MODE
 
+    if keys and (sort != "pp" or not has_key_rankings(mode, custom_mode)):
+        return LeaderboardError.INVALID_KEYS
+
     if limit > 100:
         limit = 100
     offset = (page - 1) * limit
 
     if sort == "pp":
-        entries = await ctx.leaderboard.get_global(mode, custom_mode, limit, offset)
+        entries = await ctx.leaderboard.get_global(
+            mode, custom_mode, limit, offset, keys
+        )
     else:
         entries = await ctx.leaderboard.list_sorted(
             mode,
@@ -140,6 +152,7 @@ async def get_country(
     page: int = 1,
     limit: int = 50,
     sort: str = "pp",
+    keys: int | None = None,
 ) -> LeaderboardError.OnSuccess[list[LeaderboardEntryResult]]:
     if not is_valid_mode(mode):
         return LeaderboardError.INVALID_MODE
@@ -150,6 +163,9 @@ async def get_country(
     # Overall totals only hold pp and accuracy.
     if custom_mode in OVERALL_VARIANTS and sort != "pp":
         return LeaderboardError.INVALID_CUSTOM_MODE
+
+    if keys and (sort != "pp" or not has_key_rankings(mode, custom_mode)):
+        return LeaderboardError.INVALID_KEYS
 
     if limit > 100:
         limit = 100
@@ -162,6 +178,7 @@ async def get_country(
             custom_mode,
             limit,
             offset,
+            keys,
         )
     else:
         entries = await ctx.leaderboard.list_sorted(

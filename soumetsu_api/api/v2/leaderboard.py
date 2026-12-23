@@ -13,6 +13,7 @@ from soumetsu_api.constants import MAX_PAGE
 from soumetsu_api.constants import BoardMode
 from soumetsu_api.constants import CustomMode
 from soumetsu_api.constants import GameMode
+from soumetsu_api.constants import ManiaKeys
 from soumetsu_api.services import leaderboard
 
 router = APIRouter(prefix="/leaderboard")
@@ -98,8 +99,11 @@ async def get_global(
     page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
     sort: Literal["pp", "score", "coins"] = Query("pp"),
+    keys: ManiaKeys | None = Query(None),
 ) -> Response:
-    result = await leaderboard.get_global(ctx, mode, custom_mode, page, limit, sort)
+    result = await leaderboard.get_global(
+        ctx, mode, custom_mode, page, limit, sort, keys
+    )
     result = response.unwrap(result)
 
     return response.create([_to_response(e) for e in result])
@@ -117,6 +121,7 @@ async def get_country(
     page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
     sort: Literal["pp", "score", "coins"] = Query("pp"),
+    keys: ManiaKeys | None = Query(None),
 ) -> Response:
     result = await leaderboard.get_country(
         ctx,
@@ -126,6 +131,7 @@ async def get_country(
         page,
         limit,
         sort,
+        keys,
     )
     result = response.unwrap(result)
 

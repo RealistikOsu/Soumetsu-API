@@ -11,8 +11,8 @@ from pydantic import BaseModel
 from pydantic import Field
 
 from soumetsu_api.api.v2 import response
-from soumetsu_api.api.v2.context import RequiresAuth
 from soumetsu_api.api.v2.context import OptionalAuth
+from soumetsu_api.api.v2.context import RequiresAuth
 from soumetsu_api.api.v2.context import RequiresAuthTransaction
 from soumetsu_api.api.v2.context import RequiresContext
 from soumetsu_api.constants import MAX_PAGE
@@ -530,6 +530,40 @@ async def get_user(
                 first_places=result.stats.first_places,
             ),
         ),
+    )
+
+
+class ManiaKeyTotalsResponse(BaseModel):
+    keys: int
+    pp: int
+    accuracy: float
+    global_rank: int
+    country_rank: int
+
+
+@router.get(
+    "/{user_id}/mania-keys",
+    response_model=response.BaseResponse[list[ManiaKeyTotalsResponse]],
+)
+async def get_mania_keys(
+    ctx: OptionalAuth,
+    user_id: int,
+    custom_mode: BoardMode = Query(CustomMode.VANILLA),
+) -> Response:
+    result = await users.get_mania_keys(ctx, user_id, custom_mode, viewer=ctx.session)
+    result = response.unwrap(result)
+
+    return response.create(
+        [
+            ManiaKeyTotalsResponse(
+                keys=total.keys,
+                pp=total.pp,
+                accuracy=total.accuracy,
+                global_rank=total.global_rank,
+                country_rank=total.country_rank,
+            )
+            for total in result
+        ],
     )
 
 
