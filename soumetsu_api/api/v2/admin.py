@@ -49,7 +49,7 @@ async def create_log(
     ctx: RequiresAuthTransaction,
     body: CreateLogRequest,
 ) -> Response:
-    result = await admin.create_rap_log(
+    result = await admin.create_staff_log(
         ctx,
         ctx.user_id,
         ctx.privileges,

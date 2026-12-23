@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import time
 
 from soumetsu_api.adapters.mysql import ImplementsMySQL
@@ -19,20 +20,22 @@ class AdminRepository:
     async def publish_ban(self, user_id: int) -> None:
         await self._redis.publish("peppy:ban", user_id)
 
-    async def create_rap_log(
+    # The website's staffLog.ts lists the actions and what each keeps in extra.
+    async def create_staff_log(
         self,
         user_id: int,
-        text: str,
-        through: str,
+        action: str,
+        target_id: int | None,
+        extra: dict[str, str | int],
     ) -> int:
         return await self._mysql.execute(
-            """INSERT INTO rap_logs (userid, text, datetime, through)
-               VALUES (:user_id, :text, :datetime, :through)""",
+            """INSERT INTO staff_logs (user_id, action, target_id, extra)
+               VALUES (:user_id, :action, :target_id, :extra)""",
             {
                 "user_id": user_id,
-                "text": text,
-                "datetime": int(time.time()),
-                "through": through,
+                "action": action,
+                "target_id": target_id,
+                "extra": json.dumps(extra),
             },
         )
 

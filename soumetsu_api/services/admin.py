@@ -38,7 +38,7 @@ def check_admin(user_privileges: int, required: privileges.UserPrivileges) -> bo
     return privileges.has_privilege(user_privs, required)
 
 
-async def create_rap_log(
+async def create_staff_log(
     ctx: AbstractContext,
     admin_id: int,
     admin_privileges: int,
@@ -48,8 +48,12 @@ async def create_rap_log(
     if not check_admin(admin_privileges, privileges.UserPrivileges.ADMIN_ACCESS_RAP):
         return AdminError.FORBIDDEN
 
-    log_id = await ctx.admin.create_rap_log(admin_id, text, through)
-    return log_id
+    return await ctx.admin.create_staff_log(
+        admin_id,
+        "note",
+        None,
+        {"text": text, "through": through},
+    )
 
 
 async def ban_user(
@@ -70,10 +74,11 @@ async def ban_user(
     # Sessions carry the privileges they were created with.
     await ctx.sessions.delete_all_for_user(user_id)
     await ctx.admin.publish_ban(user_id)
-    await ctx.admin.create_rap_log(
+    await ctx.admin.create_staff_log(
         admin_id,
-        f"Banned {user.username} (reason: {reason})",
-        "soumetsu-api",
+        "user.ban",
+        user_id,
+        {"name": user.username, "reason": reason},
     )
 
     return None
@@ -97,10 +102,11 @@ async def restrict_user(
     # Sessions carry the privileges they were created with.
     await ctx.sessions.delete_all_for_user(user_id)
     await ctx.admin.publish_ban(user_id)
-    await ctx.admin.create_rap_log(
+    await ctx.admin.create_staff_log(
         admin_id,
-        f"Restricted {user.username} (reason: {reason})",
-        "soumetsu-api",
+        "user.restrict",
+        user_id,
+        {"name": user.username, "reason": reason},
     )
 
     return None
@@ -120,10 +126,11 @@ async def unrestrict_user(
         return AdminError.USER_NOT_FOUND
 
     await ctx.admin.unrestrict_user(user_id)
-    await ctx.admin.create_rap_log(
+    await ctx.admin.create_staff_log(
         admin_id,
-        f"Unrestricted {user.username}",
-        "soumetsu-api",
+        "user.unrestrict",
+        user_id,
+        {"name": user.username},
     )
 
     return None
@@ -158,19 +165,20 @@ async def update_user(
 
     changes = []
     if username:
-        changes.append(f"username={username}")
+        changes.append(f"username to {username}")
     if email:
-        changes.append(f"email={email}")
+        changes.append("email")
     if country:
-        changes.append(f"country={country}")
+        changes.append(f"country to {country}")
     if silence_end is not None:
-        changes.append(f"silence_end={silence_end}")
+        changes.append(f"silence end to {silence_end}")
 
     if changes:
-        await ctx.admin.create_rap_log(
+        await ctx.admin.create_staff_log(
             admin_id,
-            f"Updated {user.username}: {', '.join(changes)}",
-            "soumetsu-api",
+            "user.edit",
+            user_id,
+            {"name": user.username, "changed": ", ".join(changes)},
         )
 
     return None
@@ -209,10 +217,11 @@ async def wipe_user_stats(
         "lazer autopilot",
     ][custom_mode]
 
-    await ctx.admin.create_rap_log(
+    await ctx.admin.create_staff_log(
         admin_id,
-        f"Wiped {user.username}'s {mode_name} stats ({custom_mode_name})",
-        "soumetsu-api",
+        "user.wipe",
+        user_id,
+        {"name": user.username, "modes": mode_name, "mods": custom_mode_name},
     )
 
     return None
@@ -234,10 +243,11 @@ async def reset_avatar(
 
     deleted = await ctx.user_files.delete_avatar(user_id)
     if deleted:
-        await ctx.admin.create_rap_log(
+        await ctx.admin.create_staff_log(
             admin_id,
-            f"reset avatar for user {user_id}",
-            "soumetsu-api",
+            "user.reset_avatar",
+            user_id,
+            {"name": user.username},
         )
 
     return deleted

@@ -247,9 +247,10 @@ async def review_request(
         None if open_again else staff_id,
         None if open_again else int(time.time()),
     )
-    await ctx.admin.create_rap_log(
+    await ctx.admin.create_staff_log(
         staff_id,
-        f"has set upload request #{request_id} to {new_status}",
-        "soumetsu-api",
+        "upload_request.set_status",
+        request_id,
+        {"status": new_status},
     )
     return None
