@@ -8,7 +8,6 @@ from fastapi import status
 from soumetsu_api.constants import OVERALL_VARIANTS
 from soumetsu_api.constants import CustomMode
 from soumetsu_api.constants import custom_mode_of
-from soumetsu_api.constants import is_valid_custom_mode
 from soumetsu_api.constants import is_valid_mode
 from soumetsu_api.resources.scores import LazerScoreDetailData
 from soumetsu_api.resources.scores import ScoreData
@@ -399,6 +398,7 @@ def _top_play_to_result(score: ScoreTopPlay) -> ScoreTopPlayResult:
         song_name=score.song_name,
         difficulty=score.difficulty,
         ranked=score.ranked,
+        custom_mode=score.custom_mode,
         username=score.username,
     )
 
@@ -413,7 +413,7 @@ async def get_top_plays(
     if not is_valid_mode(mode):
         return ScoreError.INVALID_MODE
 
-    if not is_valid_custom_mode(custom_mode):
+    if not await is_board_offered(ctx, custom_mode):
         return ScoreError.INVALID_CUSTOM_MODE
 
     if limit > 100:

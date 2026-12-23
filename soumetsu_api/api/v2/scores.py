@@ -74,7 +74,7 @@ class ScoreTopPlayMixedResponse(ScoreTopPlayResponse):
 async def get_top_plays(
     ctx: RequiresContext,
     mode: GameMode = Query(GameMode.STD),
-    custom_mode: CustomMode = Query(CustomMode.VANILLA),
+    custom_mode: BoardMode = Query(CustomMode.VANILLA),
     page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
 ) -> Response:
@@ -104,6 +104,7 @@ async def get_top_plays(
                 pp=s.pp,
                 playtime=s.playtime,
                 has_replay=s.has_replay,
+                custom_mode=s.custom_mode,
                 beatmap=BeatmapInfo(
                     beatmap_id=s.beatmap_id,
                     beatmapset_id=s.beatmapset_id,

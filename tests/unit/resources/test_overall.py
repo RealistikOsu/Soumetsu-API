@@ -206,3 +206,43 @@ async def test_overall_recent_mixes_both_clients_newest_first(
     assert (lazer.custom_mode, lazer.id) == (3, 1_500_000_001)
     assert (stable.custom_mode, stable.id, stable.score) == (0, 7, 950_000)
     assert [mod.acronym for mod in stable.mods_json] == ["CL", "HD"]
+
+
+async def test_overall_top_plays_are_refused_while_off(
+    mock_context: MockContext, mock_mysql: MockMySQLAdapter,
+) -> None:
+    mock_mysql.set_result("system_settings", 0)
+
+    plays = await scores_service.get_top_plays(mock_context, 0, 6)
+
+    assert plays == scores_service.ScoreError.INVALID_CUSTOM_MODE
+
+
+async def test_overall_top_plays_name_the_player_and_client(
+    mock_mysql: MockMySQLAdapter,
+) -> None:
+    beatmap = {
+        "beatmap_id": 1,
+        "beatmapset_id": 1,
+        "song_name": "a - b [c]",
+        "difficulty": 5.0,
+        "ranked": 2,
+    }
+    mock_mysql.set_result(
+        "ROW_NUMBER",
+        [
+            {"custom_mode": 1, "id": 7, "standardised_score": 1, "username": "u"},
+            {"custom_mode": 4, "id": 7, "standardised_score": None, "username": "v"},
+        ],
+    )
+    mock_mysql.set_result("FROM scores_relax", [{**STABLE_ROW, **beatmap}])
+    mock_mysql.set_result("WHERE l.id IN", [{**LAZER_ROW, **beatmap}])
+
+    plays = await ScoresRepository(mock_mysql).list_top_plays(
+        0, OverallMode.RELAX, limit=50, offset=50,
+    )
+
+    assert [(p.username, p.custom_mode, p.pp) for p in plays] == [
+        ("u", 1, 150.0),
+        ("v", 4, 140.0),
+    ]

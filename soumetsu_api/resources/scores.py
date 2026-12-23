@@ -697,6 +697,69 @@ class ScoresRepository:
         )
         return await self._load_overall(played, variant)
 
+    async def _list_overall_top_plays(
+        self, mode: int, variant: int, limit: int, offset: int,
+    ) -> list[ScoreTopPlay]:
+        """Every player's best play by pp on each map, highest first. Each side only reads as far as the page
+        reaches, which is enough: a play hidden by a better one on the other client ranks below that one.
+        """
+        lazer_mode = CustomMode.LAZER + variant
+        table = SCORE_TABLES[variant]
+        ranked = await self._mysql.fetch_all(
+            f"""SELECT custom_mode, id, standardised_score, username FROM (
+                    SELECT custom_mode, id, standardised_score, username, pp, ROW_NUMBER() OVER (
+                        PARTITION BY user_id, beatmap_md5 ORDER BY pp DESC, custom_mode, id DESC
+                    ) AS rn
+                    FROM (
+                        (SELECT /*+ JOIN_ORDER(s, b, u) INDEX(s {table}_mode_top) */
+                                {variant} AS custom_mode, s.id, s.userid AS user_id, s.beatmap_md5,
+                                s.pp, s.standardised_score, u.username
+                         FROM {table} s
+                         INNER JOIN beatmaps b ON b.beatmap_md5 = s.beatmap_md5
+                         INNER JOIN users u ON u.id = s.userid
+                         WHERE s.play_mode = :mode AND s.completed = 3 AND s.pp > 0
+                           AND b.ranked IN (2, 3) AND b.dodge_the_beat = 0
+                           AND u.privileges & 1 > 0
+                         ORDER BY s.pp DESC
+                         LIMIT :reach)
+                        UNION ALL
+                        (SELECT STRAIGHT_JOIN {lazer_mode}, l.id, l.user_id, l.beatmap_md5,
+                                l.pp, NULL, u.username
+                         FROM lazer_scores l FORCE INDEX (idx_lazer_scores_top)
+                         INNER JOIN beatmaps b ON b.beatmap_md5 = l.beatmap_md5
+                         INNER JOIN users u ON u.id = l.user_id
+                         WHERE l.ruleset_id = :mode AND l.variant = :variant
+                           AND l.ranked_mods = 1 AND l.passed = 1 AND l.pp > 0
+                           AND b.ranked IN (2, 3) AND b.dodge_the_beat = 0
+                           AND u.privileges & 1 > 0
+                           AND NOT EXISTS (
+                               SELECT 1 FROM lazer_scores l2
+                               WHERE l2.user_id = l.user_id AND l2.beatmap_md5 = l.beatmap_md5
+                                 AND l2.ruleset_id = l.ruleset_id AND l2.variant = l.variant
+                                 AND l2.ranked_mods = 1 AND l2.passed = 1
+                                 AND (l2.pp > l.pp OR (l2.pp = l.pp AND l2.id > l.id))
+                           )
+                         ORDER BY l.pp DESC, l.id DESC
+                         LIMIT :reach)
+                    ) plays
+                ) best
+                WHERE rn = 1
+                ORDER BY pp DESC, id DESC
+                LIMIT :limit OFFSET :offset""",
+            {
+                "mode": mode,
+                "variant": variant,
+                "reach": offset + limit,
+                "limit": limit,
+                "offset": offset,
+            },
+        )
+        scores = await self._load_overall(ranked, variant)
+        return [
+            ScoreTopPlay(**score.model_dump(), username=row["username"])
+            for score, row in zip(scores, ranked, strict=True)
+        ]
+
     async def _load_overall(
         self, rows: list[dict], variant: int
     ) -> list[ScoreWithBeatmap]:
@@ -1125,6 +1188,11 @@ class ScoresRepository:
         if custom_mode in LAZER_VARIANTS:
             return await self._list_lazer_top_plays(
                 mode, LAZER_VARIANTS[custom_mode], limit, offset
+            )
+
+        if custom_mode in OVERALL_VARIANTS:
+            return await self._list_overall_top_plays(
+                mode, OVERALL_VARIANTS[custom_mode], limit, offset
             )
 
         table = self._get_table(custom_mode)

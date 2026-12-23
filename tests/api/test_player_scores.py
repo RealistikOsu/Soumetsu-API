@@ -20,3 +20,15 @@ async def test_score_detail_reads_the_session(test_client: AsyncClient) -> None:
     response = await test_client.get("/api/v2/scores/1/detail")
 
     assert response.status_code != 500
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("custom_mode", [6, 7, 8])
+async def test_top_plays_take_the_overall_modes(
+    test_client: AsyncClient, custom_mode: int,
+) -> None:
+    response = await test_client.get(
+        f"/api/v2/scores/top?mode=0&custom_mode={custom_mode}",
+    )
+
+    assert response.status_code != 422
