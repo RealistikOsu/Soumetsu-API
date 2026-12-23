@@ -22,7 +22,7 @@ from soumetsu_api.utilities.privileges import UserPrivileges
 
 router = APIRouter()
 
-# The mods top plays can be narrowed to, run together like HDDT, or NM for plays without any.
+# The exact mods top plays can be narrowed to, run together like HDDT, or NM for plays without any.
 MOD_FILTER = r"^(NM|(EZ|NF|HT|HD|HR|DT|FL)+)$"
 
 

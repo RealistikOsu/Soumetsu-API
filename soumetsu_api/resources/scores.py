@@ -41,37 +41,36 @@ LAZER_SCORE_COLUMNS = """l.id, l.beatmap_md5, l.user_id AS player_id, l.total_sc
 
 # Lazer lists NC and DC on their own, where stable sets DT and HT beside them.
 _LAZER_NAMES = {"DT": ["DT", "NC"], "HT": ["HT", "DC"]}
-# Mods that come with the board or the client rather than being picked, so a play with only these has no mods.
-_ALWAYS_ON = ["CL", "RX", "AP"]
+# Mods that come with the board or the client, or that don't change pp, are left out when mods are matched.
+_IGNORED_MODS = ["CL", "RX", "AP", "SD", "PF"]
+_IGNORED_BITS = int(OsuMods.RX | OsuMods.AP | OsuMods.SD | OsuMods.PF | OsuMods.NC)
 
 
-def _only_always_on(column: str) -> str:
+def _no_other_mods(column: str, mods: list[str]) -> str:
+    allowed = _IGNORED_MODS + [name for mod in mods for name in _LAZER_NAMES.get(mod, [mod])]
     # An empty or missing list has no acronyms to compare, which is NULL.
-    return f"""COALESCE(JSON_CONTAINS('{json.dumps(_ALWAYS_ON)}',
-                                     JSON_EXTRACT({column}, '$[*].acronym')), 1)"""
+    return f""" AND COALESCE(JSON_CONTAINS('{json.dumps(allowed)}',
+                                JSON_EXTRACT({column}, '$[*].acronym')), 1)"""
 
 
 def _stable_mods_filter(mods: list[str] | None) -> str:
-    """Keeps plays with every one of the mods, or with none at all for an empty list."""
+    """Keeps plays with exactly these mods, so an empty list keeps the ones without any."""
     if mods is None:
         return ""
-    if not mods:
-        always_on = OsuMods.RX | OsuMods.AP
-        return f" AND s.mods & ~{int(always_on)} = 0 AND {_only_always_on('s.mods_json')}"
     bits = int(sum(OsuMods[mod] for mod in set(mods)))
-    return f" AND s.mods & {bits} = {bits}"
+    # The bits have no place for lazer's mods, like DA, which only the list shows.
+    return f" AND s.mods & ~{_IGNORED_BITS} = {bits}{_no_other_mods('s.mods_json', mods)}"
 
 
 def _lazer_mods_filter(mods: list[str] | None) -> str:
     if mods is None:
         return ""
-    if not mods:
-        return f" AND {_only_always_on('l.mods')}"
-    return "".join(
+    wanted = "".join(
         f""" AND JSON_OVERLAPS(JSON_EXTRACT(l.mods, '$[*].acronym'),
                                '{json.dumps(_LAZER_NAMES.get(mod, [mod]))}')"""
         for mod in mods
     )
+    return wanted + _no_other_mods("l.mods", mods)
 
 
 def lazer_score_row_to_data(row: dict) -> dict:
