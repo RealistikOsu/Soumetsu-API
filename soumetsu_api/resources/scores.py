@@ -18,6 +18,7 @@ from soumetsu_api.resources.ranked_play import stars_for
 from soumetsu_api.utilities import lazer
 from soumetsu_api.utilities.grades import stable_grade
 from soumetsu_api.utilities.mods import Mod
+from soumetsu_api.utilities.mods import OsuMods
 from soumetsu_api.utilities.mods import mods_from_score
 from soumetsu_api.utilities.mods import score_rate
 from soumetsu_api.utilities.mods import with_classic
@@ -36,6 +37,41 @@ LAZER_SCORE_COLUMNS = """l.id, l.beatmap_md5, l.user_id AS player_id, l.total_sc
        CAST(l.statistics AS CHAR) AS lazer_statistics,
        CAST(UNIX_TIMESTAMP(l.ended_at) AS SIGNED) AS submitted_at,
        l.ruleset_id AS play_mode, l.accuracy, l.pp, l.passed, l.has_replay"""
+
+
+# Lazer lists NC and DC on their own, where stable sets DT and HT beside them.
+_LAZER_NAMES = {"DT": ["DT", "NC"], "HT": ["HT", "DC"]}
+# Mods that come with the board or the client rather than being picked, so a play with only these has no mods.
+_ALWAYS_ON = ["CL", "RX", "AP"]
+
+
+def _only_always_on(column: str) -> str:
+    # An empty or missing list has no acronyms to compare, which is NULL.
+    return f"""COALESCE(JSON_CONTAINS('{json.dumps(_ALWAYS_ON)}',
+                                     JSON_EXTRACT({column}, '$[*].acronym')), 1)"""
+
+
+def _stable_mods_filter(mods: list[str] | None) -> str:
+    """Keeps plays with every one of the mods, or with none at all for an empty list."""
+    if mods is None:
+        return ""
+    if not mods:
+        always_on = OsuMods.RX | OsuMods.AP
+        return f" AND s.mods & ~{int(always_on)} = 0 AND {_only_always_on('s.mods_json')}"
+    bits = int(sum(OsuMods[mod] for mod in set(mods)))
+    return f" AND s.mods & {bits} = {bits}"
+
+
+def _lazer_mods_filter(mods: list[str] | None) -> str:
+    if mods is None:
+        return ""
+    if not mods:
+        return f" AND {_only_always_on('l.mods')}"
+    return "".join(
+        f""" AND JSON_OVERLAPS(JSON_EXTRACT(l.mods, '$[*].acronym'),
+                               '{json.dumps(_LAZER_NAMES.get(mod, [mod]))}')"""
+        for mod in mods
+    )
 
 
 def lazer_score_row_to_data(row: dict) -> dict:
@@ -61,7 +97,9 @@ def _lazer_beatmap_columns(mode: int) -> str:
        b.{DIFFICULTY_COLUMNS[mode]} AS difficulty, b.ranked"""
 
 
-def _lazer_top_plays_select(mode: int, key: str = "", extra_columns: str = "") -> str:
+def _lazer_top_plays_select(
+    mode: int, key: str = "", extra_columns: str = "", mods: list[str] | None = None,
+) -> str:
     # Walks idx_lazer_scores_top in pp order and stops at the page, instead of ranking every score first.
     return f"""SELECT STRAIGHT_JOIN {LAZER_SCORE_COLUMNS}, {_lazer_beatmap_columns(mode)},
                       u.username{extra_columns}
@@ -70,7 +108,7 @@ def _lazer_top_plays_select(mode: int, key: str = "", extra_columns: str = "") -
                INNER JOIN users u ON l.user_id = u.id
                WHERE l.ruleset_id = :mode{key} AND l.variant = :variant{key}
                  AND l.ranked_mods = 1 AND l.passed = 1 AND l.pp > 0
-                 AND b.ranked IN (2, 3) AND u.privileges & 1 > 0
+                 AND b.ranked IN (2, 3) AND u.privileges & 1 > 0{_lazer_mods_filter(mods)}
                  AND NOT EXISTS (
                      SELECT 1 FROM lazer_scores l2
                      WHERE l2.user_id = l.user_id AND l2.beatmap_md5 = l.beatmap_md5
@@ -698,7 +736,7 @@ class ScoresRepository:
         return await self._load_overall(played, variant)
 
     async def _list_overall_top_plays(
-        self, mode: int, variant: int, limit: int, offset: int,
+        self, mode: int, variant: int, limit: int, offset: int, mods: list[str] | None,
     ) -> list[ScoreTopPlay]:
         """Every player's best play by pp on each map, highest first. Each side only reads as far as the page
         reaches, which is enough: a play hidden by a better one on the other client ranks below that one.
@@ -719,7 +757,7 @@ class ScoresRepository:
                          INNER JOIN users u ON u.id = s.userid
                          WHERE s.play_mode = :mode AND s.completed = 3 AND s.pp > 0
                            AND b.ranked IN (2, 3) AND b.dodge_the_beat = 0
-                           AND u.privileges & 1 > 0
+                           AND u.privileges & 1 > 0{_stable_mods_filter(mods)}
                          ORDER BY s.pp DESC
                          LIMIT :reach)
                         UNION ALL
@@ -731,7 +769,7 @@ class ScoresRepository:
                          WHERE l.ruleset_id = :mode AND l.variant = :variant
                            AND l.ranked_mods = 1 AND l.passed = 1 AND l.pp > 0
                            AND b.ranked IN (2, 3) AND b.dodge_the_beat = 0
-                           AND u.privileges & 1 > 0
+                           AND u.privileges & 1 > 0{_lazer_mods_filter(mods)}
                            AND NOT EXISTS (
                                SELECT 1 FROM lazer_scores l2
                                WHERE l2.user_id = l.user_id AND l2.beatmap_md5 = l.beatmap_md5
@@ -875,10 +913,10 @@ class ScoresRepository:
         return [ScoreWithBeatmap(**lazer_score_row_to_data(dict(r))) for r in rows]
 
     async def _list_lazer_top_plays(
-        self, mode: int, variant: int, limit: int, offset: int
+        self, mode: int, variant: int, limit: int, offset: int, mods: list[str] | None,
     ) -> list[ScoreTopPlay]:
         rows = await self._mysql.fetch_all(
-            f"{_lazer_top_plays_select(mode)} LIMIT :limit OFFSET :offset",
+            f"{_lazer_top_plays_select(mode, mods=mods)} LIMIT :limit OFFSET :offset",
             {"mode": mode, "variant": variant, "limit": limit, "offset": offset},
         )
         return [ScoreTopPlay(**lazer_score_row_to_data(dict(r))) for r in rows]
@@ -1184,15 +1222,16 @@ class ScoresRepository:
         custom_mode: int,
         limit: int = 50,
         offset: int = 0,
+        mods: list[str] | None = None,
     ) -> list[ScoreTopPlay]:
         if custom_mode in LAZER_VARIANTS:
             return await self._list_lazer_top_plays(
-                mode, LAZER_VARIANTS[custom_mode], limit, offset
+                mode, LAZER_VARIANTS[custom_mode], limit, offset, mods,
             )
 
         if custom_mode in OVERALL_VARIANTS:
             return await self._list_overall_top_plays(
-                mode, OVERALL_VARIANTS[custom_mode], limit, offset
+                mode, OVERALL_VARIANTS[custom_mode], limit, offset, mods,
             )
 
         table = self._get_table(custom_mode)
@@ -1221,7 +1260,7 @@ class ScoresRepository:
             AND s.completed = 3
             AND s.pp > 0
             AND b.ranked = 2
-            AND u.privileges & 1 > 0
+            AND u.privileges & 1 > 0{_stable_mods_filter(mods)}
             ORDER BY s.pp DESC
             LIMIT :limit OFFSET :offset
         """

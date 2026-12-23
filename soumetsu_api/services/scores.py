@@ -409,6 +409,7 @@ async def get_top_plays(
     custom_mode: int = 0,
     page: int = 1,
     limit: int = 50,
+    mods: list[str] | None = None,
 ) -> ScoreError.OnSuccess[list[ScoreTopPlayResult]]:
     if not is_valid_mode(mode):
         return ScoreError.INVALID_MODE
@@ -420,7 +421,9 @@ async def get_top_plays(
         limit = 100
     offset = (page - 1) * limit
 
-    top_scores = await ctx.scores.list_top_plays(mode, custom_mode, limit, offset)
+    top_scores = await ctx.scores.list_top_plays(
+        mode, custom_mode, limit, offset, mods,
+    )
     return [_top_play_to_result(s) for s in top_scores]
 
 

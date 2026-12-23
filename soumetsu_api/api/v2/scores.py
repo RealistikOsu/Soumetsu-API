@@ -22,6 +22,9 @@ from soumetsu_api.utilities.privileges import UserPrivileges
 
 router = APIRouter()
 
+# The mods top plays can be narrowed to, run together like HDDT, or NM for plays without any.
+MOD_FILTER = r"^(NM|(EZ|NF|HT|HD|HR|DT|FL)+)$"
+
 
 class ScoreResponse(BaseModel):
     id: int
@@ -77,8 +80,12 @@ async def get_top_plays(
     custom_mode: BoardMode = Query(CustomMode.VANILLA),
     page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
+    mods: str | None = Query(None, pattern=MOD_FILTER, max_length=14),
 ) -> Response:
-    result = await scores.get_top_plays(ctx, mode, custom_mode, page, limit)
+    wanted = None
+    if mods is not None:
+        wanted = [] if mods == "NM" else [mods[i : i + 2] for i in range(0, len(mods), 2)]
+    result = await scores.get_top_plays(ctx, mode, custom_mode, page, limit, wanted)
     result = response.unwrap(result)
 
     return response.create(
