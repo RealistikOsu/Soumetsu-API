@@ -101,7 +101,7 @@ async def restrict_user(
     await ctx.admin.restrict_user(user_id, reason)
     # Sessions carry the privileges they were created with.
     await ctx.sessions.delete_all_for_user(user_id)
-    await ctx.admin.publish_ban(user_id)
+    await ctx.admin.publish_privileges(user_id)
     await ctx.admin.create_staff_log(
         admin_id,
         "user.restrict",

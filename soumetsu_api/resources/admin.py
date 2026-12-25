@@ -20,6 +20,10 @@ class AdminRepository:
     async def publish_ban(self, user_id: int) -> None:
         await self._redis.publish("peppy:ban", user_id)
 
+    # bancho reads the player's privileges again when it hears this, and hides them if they are restricted.
+    async def publish_privileges(self, user_id: int) -> None:
+        await self._redis.publish("peppy:refresh_privs", user_id)
+
     # The website's staffLog.ts lists the actions and what each keeps in extra.
     async def create_staff_log(
         self,
