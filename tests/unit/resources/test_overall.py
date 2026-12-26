@@ -3,16 +3,22 @@
 from __future__ import annotations
 
 import pytest
+from pydantic import TypeAdapter
 
+from soumetsu_api.constants import BoardMode
+from soumetsu_api.constants import CustomMode
 from soumetsu_api.constants import OverallMode
+from soumetsu_api.resources.leaderboard import LeaderboardRepository
 from soumetsu_api.resources.leaderboard import _build_leaderboard_key
 from soumetsu_api.resources.scores import ScoresRepository
-from soumetsu_api.services import leaderboard as leaderboard_service
+from soumetsu_api.resources.user_stats import UserStatsRepository
 from soumetsu_api.services import scores as scores_service
+from soumetsu_api.services._common import find_board
 from soumetsu_api.utilities.mods import Mod
 from soumetsu_api.utilities.mods import with_classic
 from tests.conftest import MockContext
 from tests.conftest import MockMySQLAdapter
+from tests.conftest import MockRedisClient
 
 STABLE_ROW = {
     "id": 7,
@@ -72,47 +78,133 @@ def test_overall_leaderboard_keys(custom_mode: OverallMode, key: str) -> None:
     assert _build_leaderboard_key(custom_mode, 0, "GB") == key
 
 
-@pytest.mark.parametrize("setting", [0, None])
-async def test_overall_modes_are_refused_while_off(
+@pytest.mark.parametrize(
+    ("custom_mode", "setting", "board"),
+    [
+        (0, 1, OverallMode.VANILLA),
+        (2, 1, OverallMode.AUTOPILOT),
+        (4, 1, CustomMode.LAZER_RELAX),
+        (0, 0, CustomMode.VANILLA),
+        (1, None, CustomMode.RELAX),
+        (4, 0, CustomMode.LAZER_RELAX),
+        (6, 1, None),
+        (-1, 1, None),
+    ],
+)
+async def test_the_first_three_modes_take_both_clients_while_overall_is_on(
     mock_context: MockContext,
     mock_mysql: MockMySQLAdapter,
+    custom_mode: int,
     setting: int | None,
+    board: int | None,
 ) -> None:
     mock_mysql.set_result("system_settings", setting)
 
-    ranking = await leaderboard_service.get_global(mock_context, 0, 6)
-    best = await scores_service.get_player_best(mock_context, 5, 0, 6)
-    board = await scores_service.get_beatmap_scores(mock_context, "a" * 32, 0, 6)
-
-    assert ranking == leaderboard_service.LeaderboardError.INVALID_CUSTOM_MODE
-    assert best == scores_service.ScoreError.INVALID_CUSTOM_MODE
-    assert board == scores_service.ScoreError.INVALID_CUSTOM_MODE
+    assert await find_board(mock_context, custom_mode) == board
 
 
-async def test_overall_ranking_only_sorts_by_pp(
+@pytest.mark.parametrize(
+    ("asked", "mode"), [("0", 0), ("5", 5), ("6", 0), ("7", 1), ("8", 2)],
+)
+def test_the_old_overall_numbers_still_work(asked: str, mode: int) -> None:
+    assert TypeAdapter(BoardMode).validate_python(asked) == mode
+
+
+async def test_dodge_the_beat_maps_stay_on_stable(
     mock_context: MockContext, mock_mysql: MockMySQLAdapter
 ) -> None:
     mock_mysql.set_result("system_settings", 1)
-
-    result = await leaderboard_service.get_global(mock_context, 0, 6, sort="score")
-
-    assert result == leaderboard_service.LeaderboardError.INVALID_CUSTOM_MODE
-
-
-async def test_dodge_the_beat_maps_are_not_merged(
-    mock_context: MockContext, mock_mysql: MockMySQLAdapter
-) -> None:
-    mock_mysql.set_result("system_settings", 1)
+    mock_mysql.set_result("FROM scores s", [STABLE_ROW])
 
     result = await scores_service.get_beatmap_scores(
         mock_context,
         "a" * 32,
         2,
-        6,
+        0,
         dodge_the_beat=True,
     )
 
-    assert result == scores_service.ScoreError.INVALID_CUSTOM_MODE
+    assert [s.score for s in result] == [12_000_000]
+
+
+async def test_overall_stats_add_the_counters_of_both_clients(
+    mock_mysql: MockMySQLAdapter,
+) -> None:
+    counted = {
+        "pp": 900,
+        "accuracy": 98.5,
+        "playcount": 30,
+        "total_score": 26_931_190_829,
+        "ranked_score": 5,
+        "total_hits": 7,
+        "playtime": 8,
+        "max_combo": 300,
+        "replays_watched": 1,
+    }
+    mock_mysql.set_result("SUM(playcount)", counted)
+
+    stats = await UserStatsRepository(mock_mysql).get_stats(5, 0, OverallMode.VANILLA)
+
+    assert stats is not None
+    assert (stats.pp, stats.playcount, stats.level) == (900, 30, 100)
+
+
+async def test_the_score_ranking_adds_both_clients_for_the_page_only(
+    mock_mysql: MockMySQLAdapter,
+) -> None:
+    player = {
+        "username": "u",
+        "country": "GB",
+        "privileges": 3,
+        "pp": 900,
+        "accuracy": 98.5,
+        "playcount": 30,
+        "total_score": 100,
+        "coins": 0,
+    }
+    mock_mysql.set_result("ORDER BY SUM(s.ranked_score)", [{"id": 5}, {"id": 6}])
+    mock_mysql.set_result(
+        "ORDER BY FIELD",
+        [{**player, "id": 5, "ranked_score": 9}, {**player, "id": 6, "ranked_score": 8}],
+    )
+
+    entries = await LeaderboardRepository(mock_mysql, MockRedisClient()).list_sorted(
+        0, OverallMode.VANILLA, "score", limit=2, offset=2
+    )
+
+    assert [(e.id, e.global_rank, e.chosen_mode.ranked_score) for e in entries] == [
+        (5, 3, 9),
+        (6, 4, 8),
+    ]
+
+
+async def test_a_players_plays_on_a_map_mix_both_clients_best_first(
+    mock_mysql: MockMySQLAdapter,
+) -> None:
+    mock_mysql.set_result(
+        "FROM scores s",
+        [STABLE_ROW, {**STABLE_ROW, "id": 6, "pp": 90.0}],
+    )
+    mock_mysql.set_result("FROM lazer_scores l", [{**LAZER_ROW, "id": 1_500_000_001}])
+    mock_mysql.set_result(
+        "SELECT id, standardised_score",
+        [{"id": 7, "standardised_score": 950_000}, {"id": 6, "standardised_score": None}],
+    )
+    repository = ScoresRepository(mock_mysql)
+
+    plays = await repository.list_player_beatmap_scores(
+        "a" * 32, 5, 0, OverallMode.VANILLA
+    )
+    second_page = await repository.list_player_beatmap_scores(
+        "a" * 32, 5, 0, OverallMode.VANILLA, limit=2, offset=2
+    )
+
+    assert [(p.id, p.score, p.custom_mode) for p in plays] == [
+        (7, 950_000, 0),
+        (1_500_000_001, 900_000, 3),
+        (6, 12_000_000, 0),
+    ]
+    assert [p.id for p in second_page] == [6]
 
 
 async def test_overall_board_tells_the_clients_apart(
@@ -208,14 +300,14 @@ async def test_overall_recent_mixes_both_clients_newest_first(
     assert [mod.acronym for mod in stable.mods_json] == ["CL", "HD"]
 
 
-async def test_overall_top_plays_are_refused_while_off(
+async def test_top_plays_are_stable_only_while_off(
     mock_context: MockContext, mock_mysql: MockMySQLAdapter,
 ) -> None:
     mock_mysql.set_result("system_settings", 0)
 
-    plays = await scores_service.get_top_plays(mock_context, 0, 6)
+    plays = await scores_service.get_top_plays(mock_context, 0, 0)
 
-    assert plays == scores_service.ScoreError.INVALID_CUSTOM_MODE
+    assert plays == []
 
 
 async def test_overall_top_plays_name_the_player_and_client(

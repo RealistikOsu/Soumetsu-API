@@ -5,7 +5,6 @@ from typing import override
 
 from fastapi import status
 
-from soumetsu_api.constants import OVERALL_VARIANTS
 from soumetsu_api.constants import has_key_rankings
 from soumetsu_api.constants import is_valid_custom_mode
 from soumetsu_api.constants import is_valid_mode
@@ -13,7 +12,7 @@ from soumetsu_api.resources.leaderboard import FirstPlaceEntry
 from soumetsu_api.resources.leaderboard import LeaderboardEntry
 from soumetsu_api.services._common import AbstractContext
 from soumetsu_api.services._common import ServiceError
-from soumetsu_api.services._common import is_board_offered
+from soumetsu_api.services._common import find_board
 
 
 class LeaderboardError(ServiceError):
@@ -115,14 +114,11 @@ async def get_global(
     if not is_valid_mode(mode):
         return LeaderboardError.INVALID_MODE
 
-    if not await is_board_offered(ctx, custom_mode):
+    board = await find_board(ctx, custom_mode)
+    if board is None:
         return LeaderboardError.INVALID_CUSTOM_MODE
 
-    # Overall totals only hold pp and accuracy.
-    if custom_mode in OVERALL_VARIANTS and sort != "pp":
-        return LeaderboardError.INVALID_CUSTOM_MODE
-
-    if keys and (sort != "pp" or not has_key_rankings(mode, custom_mode)):
+    if keys and (sort != "pp" or not has_key_rankings(mode, board)):
         return LeaderboardError.INVALID_KEYS
 
     if limit > 100:
@@ -131,12 +127,12 @@ async def get_global(
 
     if sort == "pp":
         entries = await ctx.leaderboard.get_global(
-            mode, custom_mode, limit, offset, keys
+            mode, board, limit, offset, keys
         )
     else:
         entries = await ctx.leaderboard.list_sorted(
             mode,
-            custom_mode,
+            board,
             sort,
             limit=limit,
             offset=offset,
@@ -157,14 +153,11 @@ async def get_country(
     if not is_valid_mode(mode):
         return LeaderboardError.INVALID_MODE
 
-    if not await is_board_offered(ctx, custom_mode):
+    board = await find_board(ctx, custom_mode)
+    if board is None:
         return LeaderboardError.INVALID_CUSTOM_MODE
 
-    # Overall totals only hold pp and accuracy.
-    if custom_mode in OVERALL_VARIANTS and sort != "pp":
-        return LeaderboardError.INVALID_CUSTOM_MODE
-
-    if keys and (sort != "pp" or not has_key_rankings(mode, custom_mode)):
+    if keys and (sort != "pp" or not has_key_rankings(mode, board)):
         return LeaderboardError.INVALID_KEYS
 
     if limit > 100:
@@ -175,7 +168,7 @@ async def get_country(
         entries = await ctx.leaderboard.get_country(
             country,
             mode,
-            custom_mode,
+            board,
             limit,
             offset,
             keys,
@@ -183,7 +176,7 @@ async def get_country(
     else:
         entries = await ctx.leaderboard.list_sorted(
             mode,
-            custom_mode,
+            board,
             sort,
             country=country,
             limit=limit,
@@ -201,10 +194,11 @@ async def get_user_rank(
     if not is_valid_mode(mode):
         return LeaderboardError.INVALID_MODE
 
-    if not await is_board_offered(ctx, custom_mode):
+    board = await find_board(ctx, custom_mode)
+    if board is None:
         return LeaderboardError.INVALID_CUSTOM_MODE
 
-    return await ctx.leaderboard.get_user_global_rank(user_id, mode, custom_mode)
+    return await ctx.leaderboard.get_user_global_rank(user_id, mode, board)
 
 
 async def get_rank_for_pp(
@@ -216,10 +210,11 @@ async def get_rank_for_pp(
     if not is_valid_mode(mode):
         return LeaderboardError.INVALID_MODE
 
-    if not await is_board_offered(ctx, custom_mode):
+    board = await find_board(ctx, custom_mode)
+    if board is None:
         return LeaderboardError.INVALID_CUSTOM_MODE
 
-    return await ctx.leaderboard.get_rank_for_pp(pp, mode, custom_mode)
+    return await ctx.leaderboard.get_rank_for_pp(pp, mode, board)
 
 
 async def get_total_ranked_users(
@@ -230,10 +225,11 @@ async def get_total_ranked_users(
     if not is_valid_mode(mode):
         return LeaderboardError.INVALID_MODE
 
-    if not await is_board_offered(ctx, custom_mode):
+    board = await find_board(ctx, custom_mode)
+    if board is None:
         return LeaderboardError.INVALID_CUSTOM_MODE
 
-    return await ctx.leaderboard.get_total_ranked_users(mode, custom_mode)
+    return await ctx.leaderboard.get_total_ranked_users(mode, board)
 
 
 async def list_oldest_firsts(

@@ -76,7 +76,7 @@ class ScoreTopPlayMixedResponse(ScoreTopPlayResponse):
 async def get_top_plays(
     ctx: RequiresContext,
     mode: GameMode = Query(GameMode.STD),
-    custom_mode: BoardMode = Query(CustomMode.VANILLA),
+    custom_mode: BoardMode = CustomMode.VANILLA,
     page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
     mods: str | None = Query(None, pattern=MOD_FILTER, max_length=14),
@@ -267,7 +267,7 @@ async def get_player_best(
     ctx: OptionalAuth,
     user_id: int,
     mode: GameMode = Query(GameMode.STD),
-    custom_mode: BoardMode = Query(CustomMode.VANILLA),
+    custom_mode: BoardMode = CustomMode.VANILLA,
     page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
 ) -> Response:
@@ -287,7 +287,7 @@ async def get_player_recent(
     ctx: OptionalAuth,
     user_id: int,
     mode: GameMode = Query(GameMode.STD),
-    custom_mode: BoardMode = Query(CustomMode.VANILLA),
+    custom_mode: BoardMode = CustomMode.VANILLA,
     page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
     exclude_failed: bool = Query(False),

@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 from enum import IntEnum
+from typing import Annotated
+
+from fastapi import Query
+from pydantic import BeforeValidator
 
 # Far past any real page, and keeps (page - 1) * limit within what MySQL and Redis accept.
 MAX_PAGE = 1_000_000_000
@@ -36,15 +40,28 @@ class CustomMode(IntEnum):
 
 
 class OverallMode(IntEnum):
-    """Stable and lazer taken together, numbered on from CustomMode. Only the rankings, profiles and map
-    leaderboards take these, and only while the overall_leaderboards setting is on."""
+    """Stable and lazer taken together, numbered on from CustomMode. A request asks for these with vanilla, relax
+    and autopilot, which find_board turns into them while the overall_leaderboards setting is on."""
 
     VANILLA = 6
     RELAX = 7
     AUTOPILOT = 8
 
 
-BoardMode = CustomMode | OverallMode
+def _from_old_number(value: object) -> object:
+    return int(str(value)) - 6 if str(value) in ("6", "7", "8") else value
+
+
+# The boards of both clients used to be asked for as 6 to 8, which some bots still do. FastAPI only runs the
+# validator with the Query in here, so a parameter's default is given without one.
+BoardMode = Annotated[
+    CustomMode,
+    BeforeValidator(_from_old_number),
+    Query(
+        description="0 vanilla, 1 relax and 2 autopilot, with stable and lazer plays together. 3 to 5 are the same "
+        "on lazer alone.",
+    ),
+]
 
 
 # The modes backed by the stable score tables

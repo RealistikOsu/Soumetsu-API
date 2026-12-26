@@ -95,7 +95,7 @@ def _first_to_response(f: leaderboard.FirstPlaceResult) -> FirstPlaceResponse:
 async def get_global(
     ctx: RequiresContext,
     mode: GameMode = Query(GameMode.STD),
-    custom_mode: BoardMode = Query(CustomMode.VANILLA),
+    custom_mode: BoardMode = CustomMode.VANILLA,
     page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
     sort: Literal["pp", "score", "coins"] = Query("pp"),
@@ -117,7 +117,7 @@ async def get_country(
     ctx: RequiresContext,
     country: str,
     mode: GameMode = Query(GameMode.STD),
-    custom_mode: BoardMode = Query(CustomMode.VANILLA),
+    custom_mode: BoardMode = CustomMode.VANILLA,
     page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
     sort: Literal["pp", "score", "coins"] = Query("pp"),
@@ -143,7 +143,7 @@ async def get_rank_for_pp(
     ctx: RequiresContext,
     pp: int = Query(..., ge=0),
     mode: GameMode = Query(GameMode.STD),
-    custom_mode: BoardMode = Query(CustomMode.VANILLA),
+    custom_mode: BoardMode = CustomMode.VANILLA,
 ) -> Response:
     result = await leaderboard.get_rank_for_pp(ctx, pp, mode, custom_mode)
     result = response.unwrap(result)
@@ -156,7 +156,7 @@ async def get_user_rank(
     ctx: RequiresContext,
     user_id: int,
     mode: GameMode = Query(GameMode.STD),
-    custom_mode: BoardMode = Query(CustomMode.VANILLA),
+    custom_mode: BoardMode = CustomMode.VANILLA,
 ) -> Response:
     result = await leaderboard.get_user_rank(ctx, user_id, mode, custom_mode)
     result = response.unwrap(result)
@@ -168,7 +168,7 @@ async def get_user_rank(
 async def get_total_ranked_users(
     ctx: RequiresContext,
     mode: GameMode = Query(GameMode.STD),
-    custom_mode: BoardMode = Query(CustomMode.VANILLA),
+    custom_mode: BoardMode = CustomMode.VANILLA,
 ) -> Response:
     result = await leaderboard.get_total_ranked_users(ctx, mode, custom_mode)
     result = response.unwrap(result)

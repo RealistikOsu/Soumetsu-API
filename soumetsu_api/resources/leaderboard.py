@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from soumetsu_api.adapters.mysql import ImplementsMySQL
 from soumetsu_api.adapters.redis import RedisClient
+from soumetsu_api.constants import OVERALL_VARIANTS
 from soumetsu_api.constants import CustomMode
 from soumetsu_api.constants import OverallMode
 from soumetsu_api.constants import stats_params
@@ -87,7 +88,7 @@ def _required_score(level: int) -> int:
 _REQUIRED_SCORES = [_required_score(level) for level in range(1, 101)]
 
 
-def _calculate_level(total_score: int) -> float:
+def calculate_level(total_score: int) -> float:
     if total_score < 1:
         return 0.0
 
@@ -97,6 +98,23 @@ def _calculate_level(total_score: int) -> float:
 
     required = _required_score(level)
     return level + (total_score - required) / (_required_score(level + 1) - required)
+
+
+def _counters(custom_mode: int, user_ids: str) -> tuple[str, str]:
+    """The table plays and scores are read from, and the join it needs. Overall totals only hold pp and accuracy,
+    so there they are stable's and lazer's added together."""
+    if custom_mode not in OVERALL_VARIANTS:
+        return "s", ""
+    return "c", f"""
+                LEFT JOIN (
+                    SELECT user_id, CAST(SUM(playcount) AS SIGNED) AS playcount,
+                           CAST(SUM(total_score) AS SIGNED) AS total_score,
+                           CAST(SUM(ranked_score) AS SIGNED) AS ranked_score
+                    FROM user_stats
+                    WHERE user_id IN ({user_ids}) AND client < 2
+                      AND variant = :variant AND mode = :mode
+                    GROUP BY user_id
+                ) c ON c.user_id = s.user_id"""
 
 
 class LeaderboardRepository:
@@ -221,12 +239,13 @@ class LeaderboardRepository:
             """
         else:
             params.update(stats)
+            counters, join = _counters(custom_mode, placeholders)
             query = f"""
-                SELECT u.id, u.username, u.country, u.privileges,
-                       s.pp, s.accuracy, s.playcount, s.total_score, s.ranked_score,
+                SELECT u.id, u.username, u.country, u.privileges, s.pp, s.accuracy,
+                       {counters}.playcount, {counters}.total_score, {counters}.ranked_score,
                        u.coins
                 FROM user_stats s
-                INNER JOIN users u ON s.user_id = u.id
+                INNER JOIN users u ON s.user_id = u.id{join}
                 WHERE s.user_id IN ({placeholders})
                 AND s.client = :client AND s.variant = :variant AND s.mode = :mode
             """
@@ -256,7 +275,7 @@ class LeaderboardRepository:
                         pp=row["pp"],
                         accuracy=row["accuracy"],
                         playcount=row["playcount"],
-                        level=_calculate_level(row["total_score"]),
+                        level=calculate_level(row["total_score"]),
                         ranked_score=row["ranked_score"],
                     ),
                     global_rank=global_rank,
@@ -292,15 +311,28 @@ class LeaderboardRepository:
         if country:
             params["country"] = country.upper()
 
+        counters, counters_join, page_filter = "s", "", ""
+        if custom_mode in OVERALL_VARIANTS:
+            # Adding everybody up is slow, so only the page's players are, once it's known who is on it.
+            user_ids = await self._list_overall_sorted_ids(sort, country_filter, params)
+            if not user_ids:
+                return []
+            placeholders = ", ".join(f":id_{i}" for i in range(len(user_ids)))
+            params.update({f"id_{i}": uid for i, uid in enumerate(user_ids)}, offset=0)
+            counters, counters_join = _counters(custom_mode, placeholders)
+            page_filter = f"AND u.id IN ({placeholders})"
+            order = f"FIELD(u.id, {placeholders})"
+
         query = f"""
-            SELECT u.id, u.username, u.country, u.privileges,
-                   s.pp, s.accuracy, s.playcount, s.total_score, s.ranked_score,
+            SELECT u.id, u.username, u.country, u.privileges, s.pp, s.accuracy,
+                   {counters}.playcount, {counters}.total_score, {counters}.ranked_score,
                    u.coins
             FROM users u
             {join} user_stats s ON s.user_id = u.id
-                AND s.client = :client AND s.variant = :variant AND s.mode = :mode
+                AND s.client = :client AND s.variant = :variant AND s.mode = :mode{counters_join}
             WHERE u.privileges & 1 = 1
             {country_filter}
+            {page_filter}
             ORDER BY {order}
             LIMIT :limit OFFSET :offset
         """
@@ -316,7 +348,7 @@ class LeaderboardRepository:
                     pp=row["pp"] or 0,
                     accuracy=row["accuracy"] or 0.0,
                     playcount=row["playcount"] or 0,
-                    level=_calculate_level(row["total_score"] or 0),
+                    level=calculate_level(row["total_score"] or 0),
                     ranked_score=row["ranked_score"] or 0,
                 ),
                 global_rank=offset + i + 1,
@@ -325,6 +357,34 @@ class LeaderboardRepository:
             )
             for i, row in enumerate(rows)
         ]
+
+    async def _list_overall_sorted_ids(
+        self, sort: str, country_filter: str, params: dict[str, str | int]
+    ) -> list[int]:
+        if sort == "coins":
+            query = f"""
+                SELECT u.id FROM users u
+                WHERE u.privileges & 1 = 1 {country_filter}
+                ORDER BY u.coins DESC, u.id
+                LIMIT :limit OFFSET :offset
+            """
+            unused = ("client", "variant", "mode")
+        else:
+            query = f"""
+                SELECT s.user_id AS id
+                FROM user_stats s
+                INNER JOIN users u ON u.id = s.user_id
+                WHERE s.client IN (0, 1) AND s.variant = :variant AND s.mode = :mode
+                AND s.ranked_score > 0 AND u.privileges & 1 = 1 {country_filter}
+                GROUP BY s.user_id
+                ORDER BY SUM(s.ranked_score) DESC, s.user_id
+                LIMIT :limit OFFSET :offset
+            """
+            unused = ("client",)
+        rows = await self._mysql.fetch_all(
+            query, {key: value for key, value in params.items() if key not in unused}
+        )
+        return [row["id"] for row in rows]
 
     async def list_oldest_firsts(
         self,

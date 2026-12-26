@@ -16,7 +16,8 @@ from fastapi import status
 from soumetsu_api.adapters.mysql import ImplementsMySQL
 from soumetsu_api.adapters.redis import RedisClient
 from soumetsu_api.adapters.storage import StorageAdapter
-from soumetsu_api.constants import OVERALL_VARIANTS
+from soumetsu_api.constants import STABLE_CUSTOM_MODES
+from soumetsu_api.constants import OverallMode
 from soumetsu_api.constants import is_valid_custom_mode
 from soumetsu_api.resources import AchievementsRepository
 from soumetsu_api.resources import AdminRepository
@@ -180,8 +181,11 @@ class AbstractContext(ABC):
         return ClanFilesRepository(self._storage)
 
 
-async def is_board_offered(ctx: AbstractContext, custom_mode: int) -> bool:
-    """For the places that show overall modes as well as the plain ones."""
-    if custom_mode in OVERALL_VARIANTS:
-        return await ctx.leaderboard.is_overall_enabled()
-    return is_valid_custom_mode(custom_mode)
+async def find_board(ctx: AbstractContext, custom_mode: int) -> int | None:
+    """What a request's custom mode reads. Vanilla, relax and autopilot are stable and lazer together while the
+    overall leaderboards are on, and stable alone while they are off."""
+    if not is_valid_custom_mode(custom_mode):
+        return None
+    if custom_mode in STABLE_CUSTOM_MODES and await ctx.leaderboard.is_overall_enabled():
+        return OverallMode.VANILLA + custom_mode
+    return custom_mode

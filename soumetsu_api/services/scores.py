@@ -18,7 +18,7 @@ from soumetsu_api.resources.scores import ScoreWithPlayer
 from soumetsu_api.resources.sessions import SessionData
 from soumetsu_api.services._common import AbstractContext
 from soumetsu_api.services._common import ServiceError
-from soumetsu_api.services._common import is_board_offered
+from soumetsu_api.services._common import find_board
 from soumetsu_api.utilities import privileges
 from soumetsu_api.utilities.mods import Mod
 
@@ -184,7 +184,8 @@ async def get_player_best(
     limit: int = 50,
     viewer: SessionData | None = None,
 ) -> ScoreError.OnSuccess[list[ScoreWithBeatmapResult]]:
-    if not await is_board_offered(ctx, custom_mode):
+    board = await find_board(ctx, custom_mode)
+    if board is None:
         return ScoreError.INVALID_CUSTOM_MODE
 
     user = await ctx.users.find_by_id(player_id)
@@ -202,7 +203,7 @@ async def get_player_best(
     scores = await ctx.scores.list_player_best(
         player_id,
         mode,
-        custom_mode,
+        board,
         limit,
         offset,
     )
@@ -218,12 +219,13 @@ async def get_beatmap_scores(
     limit: int = 50,
     dodge_the_beat: bool = False,
 ) -> ScoreError.OnSuccess[list[ScoreWithPlayer]]:
-    if not await is_board_offered(ctx, custom_mode):
+    board = await find_board(ctx, custom_mode)
+    if board is None:
         return ScoreError.INVALID_CUSTOM_MODE
 
     # A dodge the beat map ranks by its own rule, which stable and lazer plays can't be compared by.
-    if dodge_the_beat and custom_mode in OVERALL_VARIANTS:
-        return ScoreError.INVALID_CUSTOM_MODE
+    if dodge_the_beat:
+        board = OVERALL_VARIANTS.get(board, board)
 
     if limit > 100:
         limit = 100
@@ -231,7 +233,7 @@ async def get_beatmap_scores(
     return await ctx.scores.list_beatmap_scores(
         beatmap_md5,
         mode,
-        custom_mode,
+        board,
         limit,
         (page - 1) * limit,
         dodge_the_beat=dodge_the_beat,
@@ -249,6 +251,13 @@ async def get_player_beatmap_scores(
     viewer: SessionData | None = None,
     dodge_the_beat: bool = False,
 ) -> ScoreError.OnSuccess[list[ScoreWithPlayer]]:
+    board = await find_board(ctx, custom_mode)
+    if board is None:
+        return ScoreError.INVALID_CUSTOM_MODE
+
+    if dodge_the_beat:
+        board = OVERALL_VARIANTS.get(board, board)
+
     user = await ctx.users.find_by_id(player_id)
     if not user:
         return ScoreError.USER_NOT_FOUND
@@ -264,7 +273,7 @@ async def get_player_beatmap_scores(
         beatmap_md5,
         player_id,
         mode,
-        custom_mode,
+        board,
         limit,
         (page - 1) * limit,
         dodge_the_beat,
@@ -281,7 +290,8 @@ async def get_player_recent(
     exclude_failed: bool = False,
     viewer: SessionData | None = None,
 ) -> ScoreError.OnSuccess[list[ScoreWithBeatmapResult]]:
-    if not await is_board_offered(ctx, custom_mode):
+    board = await find_board(ctx, custom_mode)
+    if board is None:
         return ScoreError.INVALID_CUSTOM_MODE
 
     user = await ctx.users.find_by_id(player_id)
@@ -299,7 +309,7 @@ async def get_player_recent(
     scores = await ctx.scores.list_player_recent(
         player_id,
         mode,
-        custom_mode,
+        board,
         limit,
         offset,
         exclude_failed,
@@ -414,7 +424,8 @@ async def get_top_plays(
     if not is_valid_mode(mode):
         return ScoreError.INVALID_MODE
 
-    if not await is_board_offered(ctx, custom_mode):
+    board = await find_board(ctx, custom_mode)
+    if board is None:
         return ScoreError.INVALID_CUSTOM_MODE
 
     if limit > 100:
@@ -422,7 +433,7 @@ async def get_top_plays(
     offset = (page - 1) * limit
 
     top_scores = await ctx.scores.list_top_plays(
-        mode, custom_mode, limit, offset, mods,
+        mode, board, limit, offset, mods,
     )
     return [_top_play_to_result(s) for s in top_scores]
 

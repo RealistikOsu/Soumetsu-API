@@ -220,7 +220,7 @@ async def resolve_username(
 async def get_me(
     ctx: RequiresAuth,
     mode: GameMode = Query(GameMode.STD),
-    custom_mode: BoardMode = Query(CustomMode.VANILLA),
+    custom_mode: BoardMode = CustomMode.VANILLA,
 ) -> Response:
     result = await users.get_profile(
         ctx, ctx.user_id, mode, custom_mode, viewer=ctx.session
@@ -486,7 +486,7 @@ async def get_user(
     ctx: OptionalAuth,
     user_id: int,
     mode: GameMode = Query(GameMode.STD),
-    custom_mode: BoardMode = Query(CustomMode.VANILLA),
+    custom_mode: BoardMode = CustomMode.VANILLA,
 ) -> Response:
     result = await users.get_profile(
         ctx, user_id, mode, custom_mode, viewer=ctx.session
@@ -548,7 +548,7 @@ class ManiaKeyTotalsResponse(BaseModel):
 async def get_mania_keys(
     ctx: OptionalAuth,
     user_id: int,
-    custom_mode: BoardMode = Query(CustomMode.VANILLA),
+    custom_mode: BoardMode = CustomMode.VANILLA,
 ) -> Response:
     result = await users.get_mania_keys(ctx, user_id, custom_mode, viewer=ctx.session)
     result = response.unwrap(result)

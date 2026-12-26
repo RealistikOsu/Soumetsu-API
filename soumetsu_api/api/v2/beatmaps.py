@@ -354,7 +354,7 @@ async def get_beatmap_scores(
     ctx: RequiresContext,
     beatmap_id: int,
     mode: GameMode = Query(GameMode.STD),
-    custom_mode: BoardMode = Query(CustomMode.VANILLA),
+    custom_mode: BoardMode = CustomMode.VANILLA,
     page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
 ) -> Response:
@@ -385,7 +385,7 @@ async def get_player_beatmap_scores(
     beatmap_id: int,
     user_id: int,
     mode: GameMode = Query(GameMode.STD),
-    custom_mode: CustomMode = Query(CustomMode.VANILLA),
+    custom_mode: BoardMode = CustomMode.VANILLA,
     page: int = Query(1, ge=1, le=MAX_PAGE),
     limit: int = Query(50, ge=1, le=100),
 ) -> Response:

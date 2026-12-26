@@ -959,7 +959,17 @@ class ScoresRepository:
         offset: int = 0,
         dodge_the_beat: bool = False,
     ) -> list[ScoreWithPlayer]:
-        """Every play a player passed on a map, in the order the board ranks them, so the best is first."""
+        """Every play a player passed on a map, best first."""
+        if custom_mode in OVERALL_VARIANTS:
+            return await self._list_overall_player_beatmap_scores(
+                beatmap_md5,
+                player_id,
+                mode,
+                OVERALL_VARIANTS[custom_mode],
+                limit,
+                offset,
+            )
+
         if custom_mode in LAZER_VARIANTS:
             return await self._list_lazer_player_beatmap_scores(
                 beatmap_md5,
@@ -994,6 +1004,56 @@ class ScoresRepository:
             },
         )
         return [stable_board_row_to_score(row) for row in rows]
+
+    async def _list_overall_player_beatmap_scores(
+        self,
+        beatmap_md5: str,
+        player_id: int,
+        mode: int,
+        variant: int,
+        limit: int,
+        offset: int,
+    ) -> list[ScoreWithPlayer]:
+        """Both clients' plays by pp, each side only read as far as the page reaches. Stable plays are shown as on
+        the overall map board."""
+        lazer_mode = CustomMode.LAZER + variant
+        reach = offset + limit
+        stable = await self.list_player_beatmap_scores(
+            beatmap_md5, player_id, mode, variant, reach
+        )
+        lazer = await self.list_player_beatmap_scores(
+            beatmap_md5, player_id, mode, lazer_mode, reach
+        )
+        plays = [
+            *(s.model_copy(update={"custom_mode": variant}) for s in stable),
+            *(s.model_copy(update={"custom_mode": int(lazer_mode)}) for s in lazer),
+        ]
+        plays.sort(key=lambda s: (s.pp, s.id), reverse=True)
+        page = plays[offset:reach]
+
+        ids = [s.id for s in page if s.custom_mode == variant]
+        if not ids:
+            return page
+
+        placeholders = ", ".join(f":id{i}" for i in range(len(ids)))
+        rows = await self._mysql.fetch_all(
+            f"""SELECT id, standardised_score FROM {SCORE_TABLES[variant]}
+                WHERE id IN ({placeholders})""",
+            {f"id{i}": score_id for i, score_id in enumerate(ids)},
+        )
+        converted = {row["id"]: row["standardised_score"] for row in rows}
+        return [
+            s.model_copy(
+                update={
+                    "mods_json": with_classic(s.mods, s.mods_json),
+                    # An unconverted play stays listed with its own score.
+                    "score": converted.get(s.id) or s.score,
+                }
+            )
+            if s.custom_mode == variant
+            else s
+            for s in page
+        ]
 
     async def _list_lazer_player_beatmap_scores(
         self,

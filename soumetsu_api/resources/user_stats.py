@@ -3,8 +3,10 @@ from __future__ import annotations
 from pydantic import BaseModel
 
 from soumetsu_api.adapters.mysql import ImplementsMySQL
+from soumetsu_api.constants import OVERALL_VARIANTS
 from soumetsu_api.constants import VARIANT_MODES
 from soumetsu_api.constants import stats_params
+from soumetsu_api.resources.leaderboard import calculate_level
 
 
 class UserStatsData(BaseModel):
@@ -75,6 +77,9 @@ class UserStatsRepository:
         mode: int,
         custom_mode: int,
     ) -> UserStatsData | None:
+        if custom_mode in OVERALL_VARIANTS:
+            return await self._get_overall_stats(user_id, mode, custom_mode)
+
         row = await self._mysql.fetch_one(
             """SELECT pp, accuracy, playcount, total_score, ranked_score,
                       total_hits, playtime, max_combo, replays_watched, level
@@ -84,6 +89,30 @@ class UserStatsRepository:
             {"user_id": user_id, **stats_params(mode, custom_mode)},
         )
         return UserStatsData(**row) if row else None
+
+    async def _get_overall_stats(
+        self, user_id: int, mode: int, custom_mode: int
+    ) -> UserStatsData | None:
+        """The overall row only holds pp and accuracy, so the counters are stable's and lazer's added together."""
+        row = await self._mysql.fetch_one(
+            """SELECT MAX(IF(client = :client, pp, 0)) AS pp,
+                      MAX(IF(client = :client, accuracy, 0)) AS accuracy,
+                      CAST(SUM(playcount) AS SIGNED) AS playcount,
+                      CAST(SUM(total_score) AS SIGNED) AS total_score,
+                      CAST(SUM(ranked_score) AS SIGNED) AS ranked_score,
+                      CAST(SUM(total_hits) AS SIGNED) AS total_hits,
+                      CAST(SUM(playtime) AS SIGNED) AS playtime,
+                      MAX(max_combo) AS max_combo,
+                      CAST(SUM(replays_watched) AS SIGNED) AS replays_watched
+               FROM user_stats
+               WHERE user_id = :user_id AND variant = :variant AND mode = :mode
+               HAVING COUNT(*) > 0""",
+            {"user_id": user_id, **stats_params(mode, custom_mode)},
+        )
+        if not row:
+            return None
+        level = max(1, int(calculate_level(row["total_score"])))
+        return UserStatsData(**row, level=level)
 
     async def list_mania_key_stats(
         self,

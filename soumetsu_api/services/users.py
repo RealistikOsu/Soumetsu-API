@@ -18,7 +18,7 @@ from soumetsu_api.resources.users import ClanInfo
 from soumetsu_api.resources.users import User
 from soumetsu_api.services._common import AbstractContext
 from soumetsu_api.services._common import ServiceError
-from soumetsu_api.services._common import is_board_offered
+from soumetsu_api.services._common import find_board
 from soumetsu_api.services.auth import AuthError
 from soumetsu_api.utilities import crypto
 from soumetsu_api.utilities import privileges
@@ -221,7 +221,8 @@ async def get_profile(
     if not is_valid_mode(mode):
         return UserError.INVALID_MODE
 
-    if not await is_board_offered(ctx, custom_mode):
+    board = await find_board(ctx, custom_mode)
+    if board is None:
         return UserError.INVALID_CUSTOM_MODE
 
     user = await ctx.users.find_by_id(user_id)
@@ -243,11 +244,11 @@ async def get_profile(
         clan_info,
         discord,
     ) = await asyncio.gather(
-        ctx.user_stats.get_stats(user_id, mode, custom_mode),
+        ctx.user_stats.get_stats(user_id, mode, board),
         ctx.leaderboard.get_user_ranks(
             [
-                (user_id, mode, custom_mode, None),
-                (user_id, mode, custom_mode, user.country),
+                (user_id, mode, board, None),
+                (user_id, mode, board, user.country),
             ],
         ),
         ctx.user_stats.get_first_place_count(user_id, mode, custom_mode),
@@ -302,9 +303,8 @@ async def get_mania_keys(
 ) -> UserError.OnSuccess[list[ManiaKeyTotals]]:
     """The player's 4K and 7K totals, leaving out key counts they have no pp with."""
     mode = GameMode.MANIA
-    if not has_key_rankings(mode, custom_mode) or not await is_board_offered(
-        ctx, custom_mode
-    ):
+    board = await find_board(ctx, custom_mode)
+    if board is None or not has_key_rankings(mode, custom_mode):
         return UserError.INVALID_CUSTOM_MODE
 
     user = await ctx.users.find_by_id(user_id)
@@ -315,13 +315,13 @@ async def get_mania_keys(
     if not privileges.can_view(user.id, user_privs, viewer):
         return UserError.USER_RESTRICTED
 
-    client = stats_params(mode, custom_mode)["client"]
+    client = stats_params(mode, board)["client"]
     totals = []
     for stats in await ctx.user_stats.list_mania_key_stats(user_id, client):
         global_rank, country_rank = await ctx.leaderboard.get_user_ranks(
             [
-                (user_id, mode, custom_mode, None),
-                (user_id, mode, custom_mode, user.country),
+                (user_id, mode, board, None),
+                (user_id, mode, board, user.country),
             ],
             stats.key_count,
         )

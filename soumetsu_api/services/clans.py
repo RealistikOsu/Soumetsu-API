@@ -17,7 +17,7 @@ from soumetsu_api.resources.clans import ClanData
 from soumetsu_api.resources.clans import ClanLeaderboardRow
 from soumetsu_api.resources.clans import ClanMemberData
 from soumetsu_api.resources.clans import ClanMemberStats
-from soumetsu_api.resources.leaderboard import _calculate_level
+from soumetsu_api.resources.leaderboard import calculate_level
 from soumetsu_api.services._common import AbstractContext
 from soumetsu_api.services._common import ServiceError
 from soumetsu_api.utilities import crypto
@@ -642,7 +642,7 @@ async def get_clan_member_leaderboard(
             pp=e.pp,
             accuracy=e.accuracy,
             playcount=e.playcount,
-            level=_calculate_level(e.total_score),
+            level=calculate_level(e.total_score),
         )
         for e in entries
     ]
