@@ -126,9 +126,7 @@ def mods_from_score(mods: int, mods_json: list[Mod] | None = None) -> list[Mod]:
     return result
 
 
-def with_classic(mods: int, mods_json: list[Mod] | None = None) -> list[Mod]:
-    """A stable score's mods as shown beside lazer's, which a Classic mod tells apart."""
-    listed = mods_from_score(mods, mods_json)
-    if any(mod.acronym == "CL" for mod in listed):
-        return listed
-    return [Mod(acronym="CL"), *listed]
+def sent_mods(mods: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
+    """A stable score's stored mods if the patcher sent them, which it always does with Classic among them. A list
+    without it was made from the bits, and the bits say more."""
+    return mods if any(mod["acronym"] == "CL" for mod in mods) else None

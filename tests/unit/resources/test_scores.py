@@ -1,11 +1,10 @@
-"""Unit tests for osu!lazer scores in the scores repository."""
+"""Unit tests for the scores repository."""
 
 from __future__ import annotations
 
 import pytest
 
 from soumetsu_api.constants import CustomMode
-from soumetsu_api.constants import custom_mode_of
 from soumetsu_api.constants import is_valid_custom_mode
 from soumetsu_api.constants import stats_params
 from soumetsu_api.resources import scores
@@ -14,6 +13,9 @@ from soumetsu_api.services import scores as scores_service
 from soumetsu_api.utilities.grades import stable_grade
 from soumetsu_api.utilities.mods import Mod
 from soumetsu_api.utilities.mods import OsuMods
+from tests.conftest import BEATMAP_COLUMNS
+from tests.conftest import LAZER_ROW
+from tests.conftest import STABLE_ROW
 from tests.conftest import MockContext
 from tests.conftest import MockMySQLAdapter
 
@@ -23,57 +25,71 @@ LAZER_MODES = [
     (CustomMode.LAZER_AUTOPILOT, 2),
 ]
 
-LAZER_ID = 1_500_000_012
-
-LAZER_ROW = {
-    "id": 12,
-    "beatmap_md5": "b" * 32,
-    "player_id": 5,
-    "score": 900_000,
-    "max_combo": 300,
-    "lazer_mods": '[{"acronym": "DT", "settings": {"speed_change": 1.3}}]',
-    "lazer_statistics": '{"great": 250, "ok": 10, "meh": 2, "miss": 1}',
-    "submitted_at": 1_700_000_000,
-    "play_mode": 0,
-    "accuracy": 0.9875,
-    "pp": 321.5,
-    "passed": 1,
-    "has_replay": 1,
-}
+LAZER_ID = LAZER_ROW["id"]
 
 
-def test_lazer_row_becomes_score_data() -> None:
-    data = scores.lazer_score_row_to_data(dict(LAZER_ROW))
+def score_of(row: dict, client: int = 0) -> scores.ScoreData:
+    return scores.ScoreData(**scores.score_row_to_data(row, client))
 
-    score = scores.ScoreData(**data)
 
-    assert score.id == 12
-    assert score.accuracy == pytest.approx(98.75)
-    assert score.count_300 == 250
-    assert score.count_misses == 1
+def test_a_lazer_play_comes_in_stables_shape() -> None:
+    score = score_of(LAZER_ROW)
+
+    assert score.score == 900_000
+    assert score.accuracy == 98.75
+    assert (score.count_300, score.count_misses) == (250, 1)
     assert not score.full_combo
     assert score.mods == 64
     assert score.playback_rate == 1.3
     assert score.completed == 3
     assert score.has_replay is True
+    assert not score.is_stable
 
 
-def test_lazer_row_keeps_its_mod_settings() -> None:
-    row = {
-        **LAZER_ROW,
-        "lazer_mods": '[{"acronym": "DA", "settings": {"approach_rate": 11}}]',
-    }
+def test_lazer_mods_keep_their_settings() -> None:
+    sent = '[{"acronym": "DA", "settings": {"approach_rate": 11}}]'
 
-    score = scores.ScoreData(**scores.lazer_score_row_to_data(row))
+    score = score_of({**LAZER_ROW, "mods": sent})
 
     assert score.mods == 0
     assert score.mods_json == [Mod(acronym="DA", settings={"approach_rate": 11})]
 
 
-def test_failed_lazer_row_is_not_completed() -> None:
-    data = scores.lazer_score_row_to_data({**LAZER_ROW, "passed": 0})
+def test_a_failed_lazer_play_is_not_completed() -> None:
+    assert score_of({**LAZER_ROW, "status": 1}).completed == 0
 
-    assert data["completed"] == 0
+
+def test_a_stable_play_keeps_what_the_client_sent() -> None:
+    score = score_of(STABLE_ROW)
+
+    assert score.score == 12_000_000
+    assert (score.count_gekis, score.count_katus) == (40, 2)
+    assert score.mods == 8
+    # The list in the row was made from the bits.
+    assert score.mods_json is None
+    assert score.custom_mode is None
+    assert score.is_stable
+
+
+def test_a_mod_list_from_the_patcher_is_shown() -> None:
+    sent = '[{"acronym": "CL"}, {"acronym": "DT", "settings": {"speed_change": 1.2}}]'
+
+    score = score_of({**STABLE_ROW, "mods": sent, "legacy_mods": 64})
+
+    assert [mod.acronym for mod in score.mods_json] == ["CL", "DT"]
+    assert score.playback_rate == 1.2
+
+
+@pytest.mark.parametrize(("converted", "shown"), [(950_000, 950_000), (None, 12_000_000)])
+def test_beside_lazer_a_stable_play_has_lazers_score_and_classic(
+    converted: int | None, shown: int
+) -> None:
+    score = score_of({**STABLE_ROW, "total_score": converted, "variant": 1}, client=2)
+
+    assert score.score == shown
+    assert [mod.acronym for mod in score.mods_json] == ["CL", "HD"]
+    assert score.custom_mode == 1
+    assert score_of({**LAZER_ROW, "variant": 1}, client=2).custom_mode == 4
 
 
 class RecordingMySQL(MockMySQLAdapter):
@@ -90,53 +106,18 @@ class RecordingMySQL(MockMySQLAdapter):
         return await super().fetch_all(query, values)
 
 
-@pytest.mark.parametrize(
-    ("score_id", "custom_mode"),
-    [
-        (1, CustomMode.VANILLA),
-        (1_073_741_823, CustomMode.VANILLA),
-        (1_073_741_824, CustomMode.RELAX),
-        (1_499_999_999, CustomMode.RELAX),
-        (1_500_000_000, CustomMode.LAZER),
-        (1_999_999_999, CustomMode.LAZER),
-        (2_000_000_000, CustomMode.AUTOPILOT),
-    ],
-)
-def test_the_id_says_where_a_score_is(score_id: int, custom_mode: CustomMode) -> None:
-    assert custom_mode_of(score_id) == custom_mode
-
-
 class TestRepository:
     @pytest.mark.asyncio
-    async def test_find_by_id_reads_lazer_scores(self) -> None:
-        mysql = RecordingMySQL()
-        mysql.set_result("FROM lazer_scores", {**LAZER_ROW, "id": LAZER_ID})
-
-        score = await scores.ScoresRepository(mysql).find_by_id(LAZER_ID)
-
-        assert score is not None
-        assert score.id == LAZER_ID
-        assert mysql.values == [{"id": LAZER_ID}]
-
-    @pytest.mark.asyncio
     @pytest.mark.parametrize(("custom_mode", "variant"), LAZER_MODES)
-    async def test_lazer_best_plays_carry_their_beatmap(
+    async def test_best_plays_carry_their_beatmap(
         self, custom_mode: CustomMode, variant: int
     ) -> None:
-        row = {
-            **LAZER_ROW,
-            "beatmap_id": 7,
-            "beatmapset_id": 70,
-            "song_name": "Artist - Title [Insane]",
-            "difficulty": 5.4,
-            "ranked": 2,
-        }
         mysql = RecordingMySQL()
-        mysql.set_result("NOT EXISTS", [row])
+        mysql.set_result("s.client = 1", [{**LAZER_ROW, **BEATMAP_COLUMNS}])
 
         best = await scores.ScoresRepository(mysql).list_player_best(5, 0, custom_mode)
 
-        assert [(s.id, s.beatmap_id, s.pp) for s in best] == [(12, 7, 321.5)]
+        assert [(s.id, s.beatmap_id, s.pp) for s in best] == [(LAZER_ID, 1, 140.0)]
         assert mysql.values[0]["variant"] == variant
 
     @pytest.mark.asyncio
@@ -151,7 +132,11 @@ class TestRepository:
 
 
 @pytest.mark.asyncio
-async def test_lazer_scores_cannot_be_pinned(mock_context: MockContext) -> None:
+async def test_lazer_scores_cannot_be_pinned(
+    mock_context: MockContext, mock_mysql: MockMySQLAdapter
+) -> None:
+    mock_mysql.set_result("FROM scores_new", LAZER_ROW)
+
     result = await scores_service.pin_score(mock_context, 5, LAZER_ID)
 
     assert result == scores_service.ScoreError.INVALID_CUSTOM_MODE
@@ -183,11 +168,8 @@ def test_custom_mode_range() -> None:
     assert not is_valid_custom_mode(6)
 
 
-DETAIL_ROW = {
-    **LAZER_ROW,
-    "variant": 1,
+DETAIL_COLUMNS = {
     "rank": "S",
-    "has_replay": 1,
     "ranked_mods": 1,
     "beatmap_id": 7,
     "beatmap_set_id": 70,
@@ -196,39 +178,47 @@ DETAIL_ROW = {
     "stars": 5.4,
     "beatmap_mode": 0,
     "beatmap_ranked": 2,
-    "username": "Player",
-    "country": "GB",
+    "dodge_the_beat": 0,
     "privileges": 7,
     "latest_activity": 1_700_000_500,
 }
+LAZER_DETAIL = {**LAZER_ROW, **DETAIL_COLUMNS}
+STABLE_DETAIL = {
+    **STABLE_ROW,
+    **DETAIL_COLUMNS,
+    "mods": '[{"acronym": "HD"}, {"acronym": "DT"}]',
+    "legacy_mods": int(OsuMods.HD | OsuMods.DT),
+    "statistics": '{"great": 480, "ok": 15, "meh": 3, "miss": 2, "geki": 90, "katu": 8}',
+}
 DETAIL_QUERY = "mu.username AS creator"
-RANK_QUERY = "AS better_own"
+RANK_QUERY = "AS ahead"
 
 
-def test_lazer_detail_row_keeps_stored_json() -> None:
-    detail = scores.lazer_detail_row_to_data(dict(DETAIL_ROW))
+def test_a_lazer_plays_page_has_its_own_mods_and_statistics() -> None:
+    detail = scores.detail_row_to_data(LAZER_DETAIL)
 
+    assert not detail.is_stable
     assert detail.statistics == {"great": 250, "ok": 10, "meh": 2, "miss": 1}
     assert detail.mods == [{"acronym": "DT", "settings": {"speed_change": 1.3}}]
-    assert detail.accuracy == pytest.approx(98.75)
+    assert detail.accuracy == 98.75
     assert detail.has_replay
     assert detail.beatmap is not None
     assert detail.beatmap.beatmapset_id == 70
     assert detail.player.last_active == 1_700_000_500
 
 
-def test_lazer_detail_row_without_beatmap() -> None:
-    detail = scores.lazer_detail_row_to_data({**DETAIL_ROW, "beatmap_set_id": None})
+def test_a_play_on_a_deleted_map_has_no_beatmap() -> None:
+    detail = scores.detail_row_to_data({**LAZER_DETAIL, "beatmap_set_id": None})
 
     assert detail.beatmap is None
 
 
-class TestLazerDetail:
+class TestDetail:
     @pytest.mark.asyncio
     async def test_hides_restricted_players(
         self, mock_mysql: MockMySQLAdapter, mock_context: MockContext
     ) -> None:
-        mock_mysql.set_result(DETAIL_QUERY, {**DETAIL_ROW, "privileges": 2})
+        mock_mysql.set_result(DETAIL_QUERY, {**LAZER_DETAIL, "privileges": 2})
 
         result = await scores_service.get_score_detail(mock_context, LAZER_ID)
 
@@ -244,8 +234,8 @@ class TestLazerDetail:
     async def test_rank_is_one_past_the_players_ahead(
         self, mock_mysql: MockMySQLAdapter, mock_context: MockContext
     ) -> None:
-        mock_mysql.set_result(DETAIL_QUERY, dict(DETAIL_ROW))
-        mock_mysql.set_result(RANK_QUERY, {"better_own": 0, "ahead": 4})
+        mock_mysql.set_result(DETAIL_QUERY, LAZER_DETAIL)
+        mock_mysql.set_result(RANK_QUERY, {"ahead": 4})
 
         result = await scores_service.get_score_detail(mock_context, LAZER_ID)
 
@@ -253,11 +243,10 @@ class TestLazerDetail:
         assert result.global_rank == 5
 
     @pytest.mark.asyncio
-    async def test_no_rank_when_the_player_has_a_better_score(
+    async def test_no_rank_when_not_the_players_best(
         self, mock_mysql: MockMySQLAdapter, mock_context: MockContext
     ) -> None:
-        mock_mysql.set_result(DETAIL_QUERY, dict(DETAIL_ROW))
-        mock_mysql.set_result(RANK_QUERY, {"better_own": 1, "ahead": 4})
+        mock_mysql.set_result(DETAIL_QUERY, LAZER_DETAIL)
 
         result = await scores_service.get_score_detail(mock_context, LAZER_ID)
 
@@ -265,79 +254,52 @@ class TestLazerDetail:
         assert result.global_rank is None
 
 
-STABLE_ROW = {
-    "id": 30,
-    "beatmap_md5": "c" * 32,
-    "player_id": 5,
-    "score": 1_200_000,
-    "max_combo": 400,
-    "mods": int(OsuMods.HD | OsuMods.DT),
+def test_a_stable_plays_page_matches_lazers() -> None:
+    detail = scores.detail_row_to_data(STABLE_DETAIL)
+
+    assert detail.is_stable
+    assert detail.accuracy == 98.5
+    assert detail.passed
+    assert detail.has_replay
+    assert detail.statistics == {"great": 480, "ok": 15, "meh": 3, "miss": 2}
+    assert [m["acronym"] for m in detail.mods] == ["CL", "HD", "DT"]
+    assert detail.mods[2]["settings"] == {"speed_change": 1.5}
+    assert detail.mods[1]["settings"] is None
+
+
+def test_a_stable_plays_page_shows_the_patchers_mods_untouched() -> None:
+    sent = (
+        '[{"acronym": "CL"}, {"acronym": "DT", '
+        '"settings": {"speed_change": 1.3, "adjust_pitch": false}}]'
+    )
+
+    detail = scores.detail_row_to_data({**STABLE_DETAIL, "mods": sent})
+
+    assert detail.mods == [
+        {"acronym": "CL", "settings": None},
+        {"acronym": "DT", "settings": {"speed_change": 1.3, "adjust_pitch": False}},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("status", "passed", "has_replay"), [(3, True, True), (2, True, False), (0, False, False)]
+)
+def test_only_a_stable_best_has_a_replay(
+    status: int, passed: bool, has_replay: bool
+) -> None:
+    detail = scores.detail_row_to_data({**STABLE_DETAIL, "status": status})
+
+    assert (detail.passed, detail.has_replay) == (passed, has_replay)
+
+
+COUNTS = {
     "count_300": 480,
     "count_100": 15,
     "count_50": 3,
     "count_katus": 8,
     "count_gekis": 90,
     "count_misses": 2,
-    "submitted_at": 1_700_000_000,
-    "play_mode": 0,
-    "completed": 3,
-    "accuracy": 98.5,
-    "pp": 410.25,
-    "mods_json": None,
-    "beatmap_id": 7,
-    "beatmap_set_id": 70,
-    "song_name": "Artist - Title [Insane]",
-    "creator": "Mapper",
-    "stars": 5.4,
-    "beatmap_mode": 0,
-    "beatmap_ranked": 2,
-    "username": "Player",
-    "country": "GB",
-    "privileges": 7,
-    "latest_activity": 1_700_000_500,
 }
-STABLE_QUERY = "mu.username AS creator"
-STABLE_RANK_QUERY = "AS ahead"
-
-
-def test_stable_detail_row_matches_the_lazer_shape() -> None:
-    detail = scores.stable_detail_row_to_data(dict(STABLE_ROW), 0)
-
-    assert detail.variant == 0
-    assert detail.accuracy == pytest.approx(98.5)
-    assert detail.passed
-    assert detail.has_replay
-    assert detail.ranked_mods
-    assert detail.statistics == {"great": 480, "ok": 15, "meh": 3, "miss": 2}
-    assert detail.beatmap is not None
-    assert detail.beatmap.beatmapset_id == 70
-    assert detail.player.last_active == 1_700_000_500
-    assert [m["acronym"] for m in detail.mods] == ["CL", "HD", "DT"]
-    assert detail.mods[2]["settings"] == {"speed_change": 1.5}
-    assert detail.mods[1]["settings"] is None
-
-
-def test_stable_detail_shows_a_stored_custom_speed() -> None:
-    stored = '[{"acronym": "DT", "settings": {"speed_change": 1.2}}]'
-
-    detail = scores.stable_detail_row_to_data({**STABLE_ROW, "mods_json": stored}, 0)
-
-    assert detail.mods == [{"acronym": "DT", "settings": {"speed_change": 1.2}}]
-
-
-def test_stable_detail_replay_only_for_best_scores() -> None:
-    detail = scores.stable_detail_row_to_data({**STABLE_ROW, "completed": 2}, 0)
-
-    assert detail.passed
-    assert not detail.has_replay
-
-
-def test_stable_detail_failed_score() -> None:
-    detail = scores.stable_detail_row_to_data({**STABLE_ROW, "completed": 0}, 1)
-
-    assert not detail.passed
-    assert detail.rank == "F"
-    assert detail.variant == 1
 
 
 @pytest.mark.parametrize(
@@ -361,9 +323,7 @@ def test_stable_detail_failed_score() -> None:
     ],
 )
 def test_stable_statistics_per_mode(play_mode: int, statistics: dict) -> None:
-    assert (
-        scores.stable_statistics({**STABLE_ROW, "play_mode": play_mode}) == statistics
-    )
+    assert scores.stable_statistics({**COUNTS, "play_mode": play_mode}) == statistics
 
 
 @pytest.mark.parametrize(
@@ -415,159 +375,52 @@ def test_stable_grade(
     )
 
 
-class TestStableDetail:
-    @pytest.mark.asyncio
-    async def test_unknown_score_is_not_found(self, mock_context: MockContext) -> None:
-        result = await scores_service.get_score_detail(mock_context, 30)
-
-        assert result == scores_service.ScoreError.SCORE_NOT_FOUND
-
-    @pytest.mark.asyncio
-    async def test_hides_restricted_players(
-        self, mock_mysql: MockMySQLAdapter, mock_context: MockContext
-    ) -> None:
-        mock_mysql.set_result(STABLE_QUERY, {**STABLE_ROW, "privileges": 2})
-
-        result = await scores_service.get_score_detail(mock_context, 30)
-
-        assert result == scores_service.ScoreError.SCORE_NOT_FOUND
-
-    @pytest.mark.asyncio
-    async def test_rank_is_one_past_the_players_ahead(
-        self, mock_mysql: MockMySQLAdapter, mock_context: MockContext
-    ) -> None:
-        mock_mysql.set_result(STABLE_QUERY, dict(STABLE_ROW))
-        mock_mysql.set_result(STABLE_RANK_QUERY, {"ahead": 2})
-
-        result = await scores_service.get_score_detail(mock_context, 30)
-
-        assert not isinstance(result, scores_service.ScoreError)
-        assert result.global_rank == 3
-
-    @pytest.mark.asyncio
-    async def test_no_rank_when_not_the_players_best(
-        self, mock_mysql: MockMySQLAdapter, mock_context: MockContext
-    ) -> None:
-        mock_mysql.set_result(STABLE_QUERY, {**STABLE_ROW, "completed": 2})
-
-        result = await scores_service.get_score_detail(mock_context, 30)
-
-        assert not isinstance(result, scores_service.ScoreError)
-        assert result.global_rank is None
-
-
-def test_stable_detail_shows_the_patchers_own_mods_untouched():
-    row = {
-        **STABLE_ROW,
-        "mods_json": '[{"acronym": "DT", "settings": {"speed_change": 1.3, "adjust_pitch": false}}, {"acronym": "HD"}]',
-    }
-
-    detail = scores.stable_detail_row_to_data(row, 0)
-
-    assert detail.mods == [
-        {"acronym": "DT", "settings": {"speed_change": 1.3, "adjust_pitch": False}},
-        {"acronym": "HD", "settings": None},
-    ]
-
-
-BOARD_ROW = {
-    "id": 3,
-    "beatmap_md5": "c" * 32,
-    "player_id": 9,
-    "score": 40,
-    "max_combo": 12,
-    "full_combo": 0,
-    "mods": 64,
-    "count_300": 1,
-    "count_100": 0,
-    "count_50": 0,
-    "count_katus": 0,
-    "count_gekis": 0,
-    "count_misses": 30,
-    "submitted_at": 1_700_000_000,
-    "play_mode": 2,
-    "completed": 3,
-    "accuracy": 3.2,
-    "pp": 0.0,
-    "playtime": 90_000,
-    "mods_json": '[{"acronym": "DT", "settings": {"speed_change": 1.3}}]',
-    "player_db_id": 9,
-    "username": "bob",
-    "country": "PL",
-}
-
-
 class TestBeatmapBoard:
     @pytest.mark.asyncio
-    async def test_dodge_the_beat_lists_the_most_avoided_first(self) -> None:
+    @pytest.mark.parametrize(
+        ("custom_mode", "dodge_the_beat", "order"),
+        [
+            (0, False, "ORDER BY s.pp DESC, s.id DESC"),
+            (0, True, "ORDER BY ROUND(s.accuracy * 100, 4) DESC, s.legacy_total_score ASC"),
+            (6, False, "ORDER BY s.total_score DESC, s.ended_at ASC"),
+            (7, False, "ORDER BY s.pp DESC, s.total_score DESC"),
+        ],
+    )
+    async def test_each_board_has_its_order(
+        self, custom_mode: int, dodge_the_beat: bool, order: str
+    ) -> None:
         mysql = MockMySQLAdapter()
-        mysql.set_result(
-            "ORDER BY ROUND(s.accuracy, 4) DESC, s.score ASC", [dict(BOARD_ROW)]
-        )
+        mysql.set_result(order, [STABLE_ROW])
 
         board = await scores.ScoresRepository(mysql).list_beatmap_scores(
-            "c" * 32, 2, 0, dodge_the_beat=True
+            "a" * 32, 2, custom_mode, dodge_the_beat=dodge_the_beat
         )
 
-        assert [s.player.username for s in board] == ["bob"]
-
-    @pytest.mark.asyncio
-    async def test_other_maps_keep_the_pp_order(self) -> None:
-        mysql = MockMySQLAdapter()
-        mysql.set_result("ORDER BY s.pp DESC", [dict(BOARD_ROW)])
-
-        board = await scores.ScoresRepository(mysql).list_beatmap_scores("c" * 32, 2, 0)
-
-        assert [s.player.username for s in board] == ["bob"]
-
-    @pytest.mark.asyncio
-    async def test_the_mod_list_survives_onto_the_board(self) -> None:
-        mysql = MockMySQLAdapter()
-        mysql.set_result("ORDER BY s.pp DESC", [dict(BOARD_ROW)])
-
-        board = await scores.ScoresRepository(mysql).list_beatmap_scores("c" * 32, 2, 0)
-
-        assert board[0].mods_json[0].acronym == "DT"
+        assert [s.player.username for s in board] == ["u"]
 
 
 class TestDodgeTheBeatGrade:
     ROW = {
-        "id": 1,
+        **STABLE_DETAIL,
         "play_mode": 2,
-        "mods": 0,
-        "count_300": 0,
-        "count_100": 0,
-        "count_50": 0,
-        "count_katus": 5,
-        "count_gekis": 0,
-        "count_misses": 95,
-        "completed": 3,
-        "accuracy": 100.0,
-        "score": 0,
-        "max_combo": 0,
-        "pp": 0.0,
-        "mods_json": None,
-        "submitted_at": 1_700_000_000,
-        "beatmap_md5": "d" * 32,
-        "player_id": 9,
-        "username": "bob",
-        "country": "PL",
-        "privileges": 1,
-        "latest_activity": 0,
-        "beatmap_set_id": None,
+        "rank": "D",
+        "mods": "[]",
+        "legacy_mods": 0,
+        "statistics": '{"great": 0, "small_tick_miss": 5, "miss": 95}',
+        "accuracy": 1.0,
     }
 
     def test_a_perfect_dodge_is_graded_as_one_and_shows_the_avoided_objects(
         self,
     ) -> None:
-        detail = scores.stable_detail_row_to_data({**self.ROW, "dodge_the_beat": 1}, 0)
+        detail = scores.detail_row_to_data({**self.ROW, "dodge_the_beat": 1})
 
         assert detail.rank == "X"
         assert detail.statistics["great"] == 95
         assert detail.statistics["miss"] == 0
 
     def test_the_same_counts_on_another_map_keep_their_grade(self) -> None:
-        detail = scores.stable_detail_row_to_data({**self.ROW, "dodge_the_beat": 0}, 0)
+        detail = scores.detail_row_to_data(self.ROW)
 
         assert detail.rank == "D"
         assert detail.statistics["miss"] == 95

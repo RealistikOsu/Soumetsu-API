@@ -32,7 +32,7 @@ async def test_stable_plays_match_the_mods_exactly(
 ) -> None:
     await ScoresRepository(mock_mysql).list_top_plays(0, 0, mods=["HD", "DT"])
 
-    assert f"s.mods & ~{IGNORED} = {HD | DT}" in queries[0]
+    assert f"s.legacy_mods & ~{IGNORED} = {HD | DT}" in queries[0]
     assert '["CL", "RX", "AP", "SD", "PF", "HD", "DT", "NC"]' in queries[0]
 
 
@@ -50,7 +50,7 @@ async def test_overall_plays_are_narrowed_on_both_clients(
 ) -> None:
     await ScoresRepository(mock_mysql).list_top_plays(0, 6, mods=["HD"])
 
-    assert f"s.mods & ~{IGNORED} = {HD}" in queries[0]
+    assert f"s.legacy_mods & ~{IGNORED} = {HD}" in queries[0]
     assert """'["HD"]'""" in queries[0]
 
 
@@ -59,7 +59,7 @@ async def test_no_mods_match_plays_without_any(
 ) -> None:
     await ScoresRepository(mock_mysql).list_top_plays(0, 6, mods=[])
 
-    assert f"s.mods & ~{IGNORED} = 0" in queries[0]
+    assert f"s.legacy_mods & ~{IGNORED} = 0" in queries[0]
     assert "JSON_OVERLAPS" not in queries[0]
 
 
@@ -69,5 +69,5 @@ async def test_no_filter_leaves_mods_alone(
 ) -> None:
     await ScoresRepository(mock_mysql).list_top_plays(0, custom_mode)
 
-    assert "s.mods &" not in queries[0]
+    assert "s.legacy_mods &" not in queries[0]
     assert "JSON_" not in queries[0]

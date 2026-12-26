@@ -1,14 +1,14 @@
 from __future__ import annotations
 
-import json
 
 from pydantic import BaseModel
 from pydantic import computed_field
-from pydantic import field_validator
 
 from soumetsu_api.adapters.mysql import ImplementsMySQL
 from soumetsu_api.constants import stats_params
-from soumetsu_api.resources.scores import SCORE_TABLES
+from soumetsu_api.resources.scores import BEATMAP_COLUMNS
+from soumetsu_api.resources.scores import SCORE_COLUMNS
+from soumetsu_api.resources.scores import score_row_to_data
 from soumetsu_api.utilities.mods import Mod
 from soumetsu_api.utilities.mods import score_rate
 from soumetsu_api.utilities.validation import fits_utf8mb3
@@ -49,6 +49,7 @@ class ClanLeaderboardRow(ClanMemberStats):
 
 class ClanTopScore(BaseModel):
     id: int
+    is_stable: bool
     player_id: int
     username: str
     score: int
@@ -58,12 +59,6 @@ class ClanTopScore(BaseModel):
     accuracy: float
     pp: float
     mods_json: list[Mod] | None = None
-
-    @field_validator("mods_json", mode="before")
-    @classmethod
-    def _decode_mods_json(cls, value: object) -> object:
-        # The driver returns a JSON column as text.
-        return json.loads(value) if isinstance(value, (str, bytes)) else value
 
     @computed_field
     @property
@@ -365,38 +360,20 @@ class ClansRepository:
         custom_mode: int,
         limit: int = 4,
     ) -> list[ClanTopScore]:
-        table = SCORE_TABLES[custom_mode]
-        diff_col = [
-            "difficulty_std",
-            "difficulty_taiko",
-            "difficulty_ctb",
-            "difficulty_mania",
-        ][mode]
-
-        query = f"""
-            SELECT s.id, s.userid as player_id, s.score, s.max_combo,
-                   s.full_combo, s.mods, s.accuracy, s.pp, s.mods_json,
-                   b.beatmap_id, b.beatmapset_id, b.song_name,
-                   b.{diff_col} as difficulty, b.ranked,
-                   u.username
-            FROM {table} s
-            INNER JOIN user_clans uc ON s.userid = uc.user
-            INNER JOIN beatmaps b ON s.beatmap_md5 = b.beatmap_md5
-            INNER JOIN users u ON s.userid = u.id
-            WHERE uc.clan = :clan_id
-            AND s.play_mode = :mode
-            AND s.completed = 3
-            AND s.pp > 0
-            AND b.ranked = 2
-            AND u.privileges & 1 > 0
-            ORDER BY s.pp DESC
-            LIMIT :limit
-        """
         rows = await self._mysql.fetch_all(
-            query,
-            {"clan_id": clan_id, "mode": mode, "limit": limit},
+            f"""SELECT {SCORE_COLUMNS}, {BEATMAP_COLUMNS}, u.username
+                FROM scores_new s
+                INNER JOIN user_clans uc ON uc.user = s.user_id
+                INNER JOIN beatmaps b ON b.beatmap_md5 = s.beatmap_md5
+                INNER JOIN users u ON u.id = s.user_id
+                WHERE uc.clan = :clan_id AND s.ruleset_id = :mode AND s.variant = :variant
+                  AND s.client = 0 AND s.status = 3 AND s.pp > 0 AND b.ranked = 2
+                  AND u.privileges & 1 > 0
+                ORDER BY s.pp DESC
+                LIMIT :limit""",
+            {"clan_id": clan_id, "mode": mode, "variant": custom_mode, "limit": limit},
         )
-        return [ClanTopScore(**row) for row in rows]
+        return [ClanTopScore(**score_row_to_data(row)) for row in rows]
 
     async def get_clan_member_leaderboard(
         self,

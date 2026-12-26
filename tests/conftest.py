@@ -92,6 +92,59 @@ class _MockMySQLConnection:
             yield result
 
 
+STABLE_ROW = {
+    "id": 7,
+    "client": 0,
+    "variant": 0,
+    "status": 3,
+    "beatmap_md5": "a" * 32,
+    "player_id": 5,
+    "total_score": 950_000,
+    "legacy_total_score": 12_000_000,
+    "max_combo": 300,
+    "full_combo": 0,
+    "mods": '[{"acronym": "HD"}]',
+    "legacy_mods": 8,
+    "statistics": '{"great": 200, "ok": 3, "meh": 0, "miss": 1, "geki": 40, "katu": 2}',
+    "submitted_at": 1_700_000_000,
+    "play_mode": 0,
+    "accuracy": 0.985,
+    "pp": 150.0,
+    "playtime": 90_000,
+    "has_replay": 1,
+    "player_db_id": 5,
+    "username": "u",
+    "country": "GB",
+}
+
+LAZER_ROW = {
+    **STABLE_ROW,
+    "id": 1_500_000_012,
+    "client": 1,
+    "player_id": 6,
+    "total_score": 900_000,
+    "legacy_total_score": None,
+    "full_combo": None,
+    "mods": '[{"acronym": "DT", "settings": {"speed_change": 1.3}}]',
+    "legacy_mods": None,
+    "statistics": '{"great": 250, "ok": 10, "meh": 2, "miss": 1}',
+    "submitted_at": 1_700_000_100,
+    "accuracy": 0.9875,
+    "pp": 140.0,
+    "playtime": 0,
+    "player_db_id": 6,
+    "username": "v",
+}
+
+BEATMAP_COLUMNS = {
+    "beatmap_id": 1,
+    "beatmapset_id": 1,
+    "song_name": "a - b [c]",
+    "difficulty": 5.0,
+    "ranked": 2,
+}
+
+
 class MockMySQLAdapter(mysql.ImplementsMySQL):
     """A mock MySQL adapter for testing purposes."""
 

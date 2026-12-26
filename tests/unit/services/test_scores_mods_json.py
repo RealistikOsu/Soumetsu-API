@@ -5,7 +5,7 @@ from soumetsu_api.resources.scores import ScoreWithBeatmap
 from soumetsu_api.services import scores
 from soumetsu_api.utilities.mods import Mod
 
-STORED = '[{"acronym": "DT", "settings": {"speed_change": 1.3}}]'
+STORED = [{"acronym": "DT", "settings": {"speed_change": 1.3}}]
 EXPECTED = [Mod(acronym="DT", settings={"speed_change": 1.3})]
 
 SCORE = dict(
@@ -28,6 +28,8 @@ SCORE = dict(
     accuracy=100.0,
     pp=1.0,
     playtime=1,
+    variant=0,
+    is_stable=True,
     mods_json=STORED,
 )
 BEATMAP = dict(beatmap_id=3, beatmapset_id=4, song_name="s", difficulty=5.0, ranked=2)

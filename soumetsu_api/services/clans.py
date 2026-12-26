@@ -137,6 +137,7 @@ class ClanLeaderboardEntryResult:
 @dataclass
 class ClanTopScoreResult:
     id: int
+    is_stable: bool
     player_id: int
     username: str
     pp: float
@@ -598,6 +599,7 @@ async def get_clan_top_scores(
     return [
         ClanTopScoreResult(
             id=s.id,
+            is_stable=s.is_stable,
             player_id=s.player_id,
             username=s.username,
             pp=s.pp,

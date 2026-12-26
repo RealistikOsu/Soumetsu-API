@@ -6,33 +6,15 @@ import pytest
 
 from soumetsu_api.services import upload_requests
 from soumetsu_api.services._common import is_success
+from tests.conftest import LAZER_ROW
+from tests.conftest import STABLE_ROW
 from tests.conftest import MockContext
 from tests.conftest import MockMySQLAdapter
 
 PLAYER = 5
 OPEN_LOOKUP = "SELECT user_id, status FROM upload_requests"
 
-SCORE_ROW = {
-    "id": 77,
-    "beatmap_md5": "a" * 32,
-    "player_id": PLAYER,
-    "score": 1_000_000,
-    "max_combo": 500,
-    "full_combo": True,
-    "mods": 0,
-    "count_300": 500,
-    "count_100": 0,
-    "count_50": 0,
-    "count_katus": 0,
-    "count_gekis": 100,
-    "count_misses": 0,
-    "submitted_at": 1_700_000_000,
-    "play_mode": 0,
-    "completed": 3,
-    "accuracy": 100.0,
-    "pp": 400.0,
-    "playtime": 120,
-}
+SCORE_ROW = {**STABLE_ROW, "id": 77, "player_id": PLAYER}
 
 
 class TestVote:
@@ -77,12 +59,16 @@ class TestVote:
 
 class TestCreateRequest:
     @pytest.mark.asyncio
-    async def test_rejects_someone_elses_score(
+    @pytest.mark.parametrize(
+        "row", [SCORE_ROW | {"player_id": 9}, LAZER_ROW | {"player_id": PLAYER}]
+    )
+    async def test_only_takes_the_players_own_stable_scores(
         self,
         mock_context: MockContext,
         mock_mysql: MockMySQLAdapter,
+        row: dict,
     ) -> None:
-        mock_mysql.set_result("FROM scores", SCORE_ROW | {"player_id": 9})
+        mock_mysql.set_result("FROM scores_new", row)
 
         result = await upload_requests.create_request(
             mock_context,
@@ -101,7 +87,7 @@ class TestCreateRequest:
         mock_context: MockContext,
         mock_mysql: MockMySQLAdapter,
     ) -> None:
-        mock_mysql.set_result("FROM scores", SCORE_ROW)
+        mock_mysql.set_result("FROM scores_new", SCORE_ROW)
         mock_mysql.set_result(
             "FROM upload_requests WHERE user_id",
             upload_requests.MAX_OPEN_PER_USER,
@@ -127,7 +113,7 @@ class TestSkinLink:
         mock_mysql: MockMySQLAdapter,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        mock_mysql.set_result("FROM scores", SCORE_ROW)
+        mock_mysql.set_result("FROM scores_new", SCORE_ROW)
         mock_mysql.set_result("FROM upload_requests WHERE user_id", 0)
 
         async def invalid(url: str) -> bool:

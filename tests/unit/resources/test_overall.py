@@ -14,57 +14,12 @@ from soumetsu_api.resources.scores import ScoresRepository
 from soumetsu_api.resources.user_stats import UserStatsRepository
 from soumetsu_api.services import scores as scores_service
 from soumetsu_api.services._common import find_board
-from soumetsu_api.utilities.mods import Mod
-from soumetsu_api.utilities.mods import with_classic
+from tests.conftest import BEATMAP_COLUMNS
+from tests.conftest import LAZER_ROW
+from tests.conftest import STABLE_ROW
 from tests.conftest import MockContext
 from tests.conftest import MockMySQLAdapter
 from tests.conftest import MockRedisClient
-
-STABLE_ROW = {
-    "id": 7,
-    "beatmap_md5": "a" * 32,
-    "player_id": 5,
-    "score": 12_000_000,
-    "max_combo": 300,
-    "full_combo": False,
-    "mods": 8,
-    "count_300": 200,
-    "count_100": 3,
-    "count_50": 0,
-    "count_katus": 2,
-    "count_gekis": 40,
-    "count_misses": 1,
-    "submitted_at": 1_700_000_000,
-    "play_mode": 0,
-    "completed": 3,
-    "accuracy": 98.5,
-    "pp": 150.0,
-    "playtime": 90,
-    "mods_json": None,
-    "player_db_id": 5,
-    "username": "u",
-    "country": "GB",
-}
-
-LAZER_ROW = {
-    "id": 7,
-    "beatmap_md5": "a" * 32,
-    "player_id": 6,
-    "score": 900_000,
-    "max_combo": 280,
-    "lazer_mods": '[{"acronym": "HR"}]',
-    "lazer_statistics": '{"great": 200, "ok": 3, "miss": 1}',
-    "submitted_at": 1_700_000_100,
-    "play_mode": 0,
-    "accuracy": 0.99,
-    "pp": 140,
-    "passed": 1,
-    "has_replay": 1,
-    "player_db_id": 6,
-    "username": "v",
-    "country": "GB",
-}
-
 
 @pytest.mark.parametrize(
     ("custom_mode", "key"),
@@ -114,7 +69,7 @@ async def test_dodge_the_beat_maps_stay_on_stable(
     mock_context: MockContext, mock_mysql: MockMySQLAdapter
 ) -> None:
     mock_mysql.set_result("system_settings", 1)
-    mock_mysql.set_result("FROM scores s", [STABLE_ROW])
+    mock_mysql.set_result("s.client = 0", [STABLE_ROW])
 
     result = await scores_service.get_beatmap_scores(
         mock_context,
@@ -178,126 +133,31 @@ async def test_the_score_ranking_adds_both_clients_for_the_page_only(
     ]
 
 
-async def test_a_players_plays_on_a_map_mix_both_clients_best_first(
-    mock_mysql: MockMySQLAdapter,
+@pytest.mark.parametrize(
+    ("method", "args"),
+    [
+        ("list_beatmap_scores", ("a" * 32, 0)),
+        ("list_player_beatmap_scores", ("a" * 32, 5, 0)),
+        ("list_player_best", (5, 0)),
+        ("list_player_recent", (5, 0)),
+        ("list_top_plays", (0,)),
+    ],
+)
+async def test_lists_of_both_clients_tell_them_apart(
+    mock_mysql: MockMySQLAdapter, method: str, args: tuple
 ) -> None:
     mock_mysql.set_result(
-        "FROM scores s",
-        [STABLE_ROW, {**STABLE_ROW, "id": 6, "pp": 90.0}],
-    )
-    mock_mysql.set_result("FROM lazer_scores l", [{**LAZER_ROW, "id": 1_500_000_001}])
-    mock_mysql.set_result(
-        "SELECT id, standardised_score",
-        [{"id": 7, "standardised_score": 950_000}, {"id": 6, "standardised_score": None}],
-    )
-    repository = ScoresRepository(mock_mysql)
-
-    plays = await repository.list_player_beatmap_scores(
-        "a" * 32, 5, 0, OverallMode.VANILLA
-    )
-    second_page = await repository.list_player_beatmap_scores(
-        "a" * 32, 5, 0, OverallMode.VANILLA, limit=2, offset=2
+        "FROM scores_new", [row | BEATMAP_COLUMNS for row in (STABLE_ROW, LAZER_ROW)]
     )
 
-    assert [(p.id, p.score, p.custom_mode) for p in plays] == [
-        (7, 950_000, 0),
-        (1_500_000_001, 900_000, 3),
-        (6, 12_000_000, 0),
-    ]
-    assert [p.id for p in second_page] == [6]
-
-
-async def test_overall_board_tells_the_clients_apart(
-    mock_mysql: MockMySQLAdapter,
-) -> None:
-    # The same id in both tables.
-    mock_mysql.set_result(
-        "ROW_NUMBER",
-        [
-            {"custom_mode": 0, "id": 7, "score": 950_000},
-            {"custom_mode": 3, "id": 7, "score": 900_000},
-        ],
-    )
-    mock_mysql.set_result("FROM scores s", [STABLE_ROW])
-    mock_mysql.set_result("FROM lazer_scores l", [LAZER_ROW])
-
-    stable, lazer = await ScoresRepository(mock_mysql).list_beatmap_scores(
-        "a" * 32,
-        0,
-        OverallMode.VANILLA,
+    stable, lazer = await getattr(ScoresRepository(mock_mysql), method)(
+        *args, OverallMode.VANILLA
     )
 
     assert (stable.custom_mode, stable.player_id, stable.score) == (0, 5, 950_000)
     assert [mod.acronym for mod in stable.mods_json] == ["CL", "HD"]
     assert (lazer.custom_mode, lazer.player_id, lazer.score) == (3, 6, 900_000)
-    assert [mod.acronym for mod in lazer.mods_json] == ["HR"]
-
-
-async def test_overall_best_shows_stable_plays_as_the_board_does(
-    mock_mysql: MockMySQLAdapter,
-) -> None:
-    beatmap = {
-        "beatmap_id": 1,
-        "beatmapset_id": 1,
-        "song_name": "x",
-        "difficulty": 5.0,
-        "ranked": 2,
-    }
-    mock_mysql.set_result(
-        "ROW_NUMBER",
-        [{"custom_mode": 0, "id": 7, "standardised_score": 950_000}],
-    )
-    mock_mysql.set_result("FROM scores s", [{**STABLE_ROW, **beatmap}])
-
-    (best,) = await ScoresRepository(mock_mysql).list_player_best(
-        5,
-        0,
-        OverallMode.VANILLA,
-    )
-
-    assert best.score == 950_000
-    assert [mod.acronym for mod in best.mods_json] == ["CL", "HD"]
-
-
-def test_classic_is_added_to_a_sent_mod_list_once() -> None:
-    sent = [Mod(acronym="DT", settings={"speed_change": 1.2})]
-
-    assert with_classic(64, sent) == [Mod(acronym="CL"), *sent]
-    assert with_classic(64, with_classic(64, sent)) == [Mod(acronym="CL"), *sent]
-
-
-async def test_overall_recent_mixes_both_clients_newest_first(
-    mock_mysql: MockMySQLAdapter,
-) -> None:
-    beatmap = {
-        "beatmap_id": 1,
-        "beatmapset_id": 1,
-        "song_name": "x",
-        "difficulty": 5.0,
-        "ranked": 2,
-    }
-    mock_mysql.set_result(
-        "recent_plays",
-        [
-            {"custom_mode": 3, "id": 1_500_000_001, "standardised_score": None},
-            {"custom_mode": 0, "id": 7, "standardised_score": 950_000},
-        ],
-    )
-    mock_mysql.set_result("FROM scores s", [{**STABLE_ROW, **beatmap}])
-    mock_mysql.set_result(
-        "FROM lazer_scores l",
-        [{**LAZER_ROW, "id": 1_500_000_001, **beatmap}],
-    )
-
-    lazer, stable = await ScoresRepository(mock_mysql).list_player_recent(
-        5,
-        0,
-        OverallMode.VANILLA,
-    )
-
-    assert (lazer.custom_mode, lazer.id) == (3, 1_500_000_001)
-    assert (stable.custom_mode, stable.id, stable.score) == (0, 7, 950_000)
-    assert [mod.acronym for mod in stable.mods_json] == ["CL", "HD"]
+    assert [mod.acronym for mod in lazer.mods_json] == ["DT"]
 
 
 async def test_top_plays_are_stable_only_while_off(
@@ -308,33 +168,3 @@ async def test_top_plays_are_stable_only_while_off(
     plays = await scores_service.get_top_plays(mock_context, 0, 0)
 
     assert plays == []
-
-
-async def test_overall_top_plays_name_the_player_and_client(
-    mock_mysql: MockMySQLAdapter,
-) -> None:
-    beatmap = {
-        "beatmap_id": 1,
-        "beatmapset_id": 1,
-        "song_name": "a - b [c]",
-        "difficulty": 5.0,
-        "ranked": 2,
-    }
-    mock_mysql.set_result(
-        "ROW_NUMBER",
-        [
-            {"custom_mode": 1, "id": 7, "standardised_score": 1, "username": "u"},
-            {"custom_mode": 4, "id": 7, "standardised_score": None, "username": "v"},
-        ],
-    )
-    mock_mysql.set_result("FROM scores_relax", [{**STABLE_ROW, **beatmap}])
-    mock_mysql.set_result("WHERE l.id IN", [{**LAZER_ROW, **beatmap}])
-
-    plays = await ScoresRepository(mock_mysql).list_top_plays(
-        0, OverallMode.RELAX, limit=50, offset=50,
-    )
-
-    assert [(p.username, p.custom_mode, p.pp) for p in plays] == [
-        ("u", 1, 150.0),
-        ("v", 4, 140.0),
-    ]

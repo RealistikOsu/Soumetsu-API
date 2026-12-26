@@ -16,6 +16,7 @@ STAFF = (
 
 DETAIL = LazerScoreDetailData(
     id=1076321260,
+    is_stable=True,
     variant=1,
     play_mode=0,
     score=1,
@@ -38,10 +39,10 @@ DETAIL = LazerScoreDetailData(
 
 
 class _Scores:
-    async def find_stable_detail(self, score_id: int) -> LazerScoreDetailData:
+    async def find_detail(self, score_id: int) -> LazerScoreDetailData:
         return DETAIL
 
-    async def stable_global_rank(self, score_id: int) -> int | None:
+    async def find_global_rank(self, score_id: int) -> int | None:
         return None
 
 

@@ -64,34 +64,15 @@ BoardMode = Annotated[
 ]
 
 
-# The modes backed by the stable score tables
+# The modes that are stable alone while the overall_leaderboards setting is off
 STABLE_CUSTOM_MODES = (CustomMode.VANILLA, CustomMode.RELAX, CustomMode.AUTOPILOT)
 
-# The lazer_scores.variant each lazer mode reads
-LAZER_VARIANTS: dict[int, int] = {
-    CustomMode.LAZER: 0,
-    CustomMode.LAZER_RELAX: 1,
-    CustomMode.LAZER_AUTOPILOT: 2,
-}
-
-# The stable score table and lazer_scores.variant each overall mode reads together
+# The variant each overall mode takes both clients of
 OVERALL_VARIANTS: dict[int, int] = {
     OverallMode.VANILLA: 0,
     OverallMode.RELAX: 1,
     OverallMode.AUTOPILOT: 2,
 }
-
-
-def custom_mode_of(score_id: int) -> CustomMode:
-    """Where a score is stored. Ids are unique across the server, as each table counts through a block of its
-    own. Lazer's block gives LAZER whatever the score's variant is."""
-    if score_id >= 2_000_000_000:
-        return CustomMode.AUTOPILOT
-    if score_id >= 1_500_000_000:
-        return CustomMode.LAZER
-    if score_id >= 1 << 30:
-        return CustomMode.RELAX
-    return CustomMode.VANILLA
 
 
 # The game modes vanilla, relax and autopilot each have

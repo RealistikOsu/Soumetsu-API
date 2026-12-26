@@ -20,7 +20,8 @@ def legacy_mod_bits(raw_mods: str | list[dict[str, Any]]) -> int:
 def legacy_counts(
     ruleset_id: int, raw_statistics: str | dict[str, int]
 ) -> dict[str, int]:
-    """Lazer hit results as stable's count columns, for showing a lazer score like any other."""
+    """Stored hit results as stable's count columns, for showing every score alike. Only stable plays have the
+    geki and katu names, where they mark a combo and nothing else."""
     stats = (
         json.loads(raw_statistics)
         if isinstance(raw_statistics, str)
@@ -34,7 +35,7 @@ def legacy_counts(
             "count_100": hit("large_tick_hit", 0),
             "count_50": hit("small_tick_hit", 0),
             "count_katus": hit("small_tick_miss", 0),
-            "count_gekis": 0,
+            "count_gekis": hit("geki", 0),
             "count_misses": hit("miss", 0) + hit("large_tick_miss", 0),
         }
 
@@ -52,7 +53,7 @@ def legacy_counts(
         "count_300": hit("great", 0),
         "count_100": hit("ok", 0),
         "count_50": hit("meh", 0),
-        "count_katus": 0,
-        "count_gekis": 0,
+        "count_katus": hit("katu", 0),
+        "count_gekis": hit("geki", 0),
         "count_misses": hit("miss", 0),
     }

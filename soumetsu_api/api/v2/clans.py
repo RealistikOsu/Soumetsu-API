@@ -265,6 +265,7 @@ async def get_clan_top_scores(
         [
             ClanTopScoreResponse(
                 id=s.id,
+                is_stable=s.is_stable,
                 player_id=s.player_id,
                 username=s.username,
                 pp=s.pp,

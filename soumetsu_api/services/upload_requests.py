@@ -9,8 +9,6 @@ from typing import override
 from fastapi import status
 
 from soumetsu_api.adapters import skins
-from soumetsu_api.constants import STABLE_CUSTOM_MODES
-from soumetsu_api.constants import custom_mode_of
 from soumetsu_api.resources.upload_requests import UploadRequestData
 from soumetsu_api.services._common import AbstractContext
 from soumetsu_api.services._common import ServiceError
@@ -94,7 +92,7 @@ class VoteResult:
 
 def _result(
     request: UploadRequestData,
-    scores: dict[tuple[int, int], ScoreWithBeatmapResult],
+    scores: dict[int, ScoreWithBeatmapResult],
 ) -> UploadRequestResult:
     return UploadRequestResult(
         id=request.id,
@@ -103,7 +101,7 @@ def _result(
         country=request.country,
         score_id=request.score_id,
         custom_mode=request.custom_mode,
-        score=scores.get((request.custom_mode, request.score_id)),
+        score=scores.get(request.score_id),
         skin_url=request.skin_url,
         reason=request.reason,
         status=STATUSES[request.status],
@@ -132,13 +130,11 @@ async def list_requests(
         ctx.upload_requests.count_by_status(code),
     )
 
-    scores: dict[tuple[int, int], ScoreWithBeatmapResult] = {}
-    for custom_mode in STABLE_CUSTOM_MODES:
-        ids = [r.score_id for r in requests if r.custom_mode == custom_mode]
-        if not ids:
-            continue
-        for score in await ctx.scores.list_with_beatmap(ids, custom_mode):
-            scores[(custom_mode, score.id)] = score_with_beatmap_to_result(score)
+    ids = [r.score_id for r in requests]
+    scores = {
+        score.id: score_with_beatmap_to_result(score)
+        for score in (await ctx.scores.list_with_beatmap(ids) if ids else [])
+    }
 
     return UploadRequestPage(
         pages=-(-total // limit),
@@ -162,12 +158,13 @@ async def create_request(
     if privileges.is_restricted(privileges.UserPrivileges(user_privileges)):
         return UploadRequestError.FORBIDDEN
 
-    custom_mode = custom_mode_of(score_id)
-    if custom_mode not in STABLE_CUSTOM_MODES:
-        return UploadRequestError.SCORE_NOT_FOUND
-
     score = await ctx.scores.find_by_id(score_id)
-    if not score or score.player_id != user_id or score.completed < 2:
+    if (
+        not score
+        or not score.is_stable
+        or score.player_id != user_id
+        or score.completed < 2
+    ):
         return UploadRequestError.SCORE_NOT_FOUND
 
     if await ctx.upload_requests.count_open_for_user(user_id) >= MAX_OPEN_PER_USER:
@@ -179,7 +176,7 @@ async def create_request(
     await ctx.upload_requests.create(
         user_id,
         score_id,
-        custom_mode,
+        score.variant,
         skin_url,
         reason,
         int(time.time()),

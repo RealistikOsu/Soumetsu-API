@@ -9,6 +9,7 @@ from soumetsu_api.constants import CustomMode
 from soumetsu_api.constants import GameMode
 from soumetsu_api.resources import scores
 from soumetsu_api.services import scores as scores_service
+from tests.conftest import STABLE_ROW
 from tests.conftest import MockContext
 from tests.conftest import MockMySQLAdapter
 
@@ -49,31 +50,7 @@ BEATMAP_ROW = {
     "dodge_the_beat": 0,
 }
 
-SCORE_ROW = {
-    "id": 3,
-    "beatmap_md5": MD5,
-    "player_id": 9,
-    "score": 900_000,
-    "max_combo": 400,
-    "full_combo": 0,
-    "mods": 0,
-    "count_300": 300,
-    "count_100": 5,
-    "count_50": 1,
-    "count_katus": 0,
-    "count_gekis": 0,
-    "count_misses": 2,
-    "submitted_at": 1_700_000_000,
-    "play_mode": 0,
-    "completed": 3,
-    "accuracy": 98.5,
-    "pp": 250.0,
-    "playtime": 90_000,
-    "mods_json": None,
-    "player_db_id": 9,
-    "username": "bob",
-    "country": "PL",
-}
+SCORE_ROW = {**STABLE_ROW, "id": 3, "beatmap_md5": MD5, "player_id": 9}
 
 
 class RecordingMySQL(MockMySQLAdapter):
@@ -100,14 +77,14 @@ class TestQueries:
     @pytest.mark.asyncio
     async def test_every_play_that_passed_comes_back_best_first(self) -> None:
         mysql = RecordingMySQL()
-        mysql.set_result("FROM scores s", [dict(SCORE_ROW)])
+        mysql.set_result("FROM scores_new s", [SCORE_ROW])
 
         found = await scores.ScoresRepository(mysql).list_player_beatmap_scores(
             MD5, 9, 0, 0
         )
 
         assert [s.id for s in found] == [3]
-        assert "s.completed >= 2" in mysql.queries[0]
+        assert "s.status >= 2" in mysql.queries[0]
         assert "ORDER BY s.pp DESC, s.id DESC" in mysql.queries[0]
         assert mysql.values[0]["player_id"] == 9
 
@@ -119,36 +96,29 @@ class TestQueries:
             MD5, 9, 2, 0, dodge_the_beat=True
         )
 
-        assert "ORDER BY ROUND(s.accuracy, 4) DESC, s.score ASC" in mysql.queries[0]
+        assert "ORDER BY ROUND(s.accuracy * 100, 4) DESC" in mysql.queries[0]
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
-        ("custom_mode", "table"),
-        [(CustomMode.VANILLA, "scores"), (CustomMode.RELAX, "scores_relax")],
+        ("custom_mode", "client", "variant"),
+        [
+            (CustomMode.VANILLA, "s.client = 0", 0),
+            (CustomMode.RELAX, "s.client = 0", 1),
+            (CustomMode.LAZER_AUTOPILOT, "s.client = 1", 2),
+        ],
     )
-    async def test_relax_and_autopilot_read_their_own_table(
-        self, custom_mode: CustomMode, table: str
+    async def test_a_mode_is_one_client_and_variant(
+        self, custom_mode: CustomMode, client: str, variant: int
     ) -> None:
         mysql = RecordingMySQL()
 
         await scores.ScoresRepository(mysql).list_player_beatmap_scores(
-            MD5, 9, 0, custom_mode
+            MD5, 9, 0, custom_mode, limit=20, offset=40
         )
 
-        assert f"FROM {table} s" in mysql.queries[0]
-
-    @pytest.mark.asyncio
-    async def test_lazer_reads_lazer_scores_best_first(self) -> None:
-        mysql = RecordingMySQL()
-
-        await scores.ScoresRepository(mysql).list_player_beatmap_scores(
-            MD5, 9, 0, CustomMode.LAZER, limit=20, offset=40
-        )
-
-        assert "FROM lazer_scores l" in mysql.queries[0]
-        assert "ORDER BY l.pp DESC, l.id DESC" in mysql.queries[0]
-        assert mysql.values[0]["limit"] == 20
-        assert mysql.values[0]["offset"] == 40
+        assert client in mysql.queries[0]
+        assert mysql.values[0]["variant"] == variant
+        assert (mysql.values[0]["limit"], mysql.values[0]["offset"]) == (20, 40)
 
 
 class TestService:
@@ -189,7 +159,7 @@ class TestRoutes:
         mysql = RecordingMySQL()
         mysql.set_result("FROM beatmaps", dict(BEATMAP_ROW))
         mysql.set_result("FROM users", USER_ROW)
-        mysql.set_result("FROM scores s", [dict(SCORE_ROW)])
+        mysql.set_result("FROM scores_new s", [SCORE_ROW])
         return mysql
 
     @pytest.mark.asyncio
@@ -211,7 +181,7 @@ class TestRoutes:
     @pytest.mark.asyncio
     async def test_a_player_with_no_scores_gets_an_empty_list(self) -> None:
         mysql = self.player_with_scores()
-        mysql.set_result("FROM scores s", [])
+        mysql.set_result("FROM scores_new s", [])
 
         reply = await routes.get_player_beatmap_scores(
             context(mysql), 10, 9, GameMode.STD, CustomMode.VANILLA, page=1, limit=50

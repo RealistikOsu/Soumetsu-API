@@ -6,8 +6,6 @@ from typing import override
 from fastapi import status
 
 from soumetsu_api.constants import OVERALL_VARIANTS
-from soumetsu_api.constants import CustomMode
-from soumetsu_api.constants import custom_mode_of
 from soumetsu_api.constants import is_valid_mode
 from soumetsu_api.resources.scores import LazerScoreDetailData
 from soumetsu_api.resources.scores import ScoreData
@@ -60,6 +58,7 @@ class ScoreError(ServiceError):
 @dataclass
 class ScoreResult:
     id: int
+    is_stable: bool
     beatmap_md5: str
     player_id: int
     score: int
@@ -90,7 +89,7 @@ class ScoreWithBeatmapResult(ScoreResult):
     song_name: str
     difficulty: float
     ranked: int
-    # In an overall list, the mode of the table the score is in, as stable and lazer ids overlap.
+    # Only given in a list of both clients, where it says which one the score is from.
     custom_mode: int | None = None
 
 
@@ -107,6 +106,7 @@ class ScoreTopPlayWithModeResult(ScoreTopPlayResult):
 def _score_to_result(score: ScoreData) -> ScoreResult:
     return ScoreResult(
         id=score.id,
+        is_stable=score.is_stable,
         beatmap_md5=score.beatmap_md5,
         player_id=score.player_id,
         score=score.score,
@@ -134,6 +134,7 @@ def _score_to_result(score: ScoreData) -> ScoreResult:
 def score_with_beatmap_to_result(score: ScoreWithBeatmap) -> ScoreWithBeatmapResult:
     return ScoreWithBeatmapResult(
         id=score.id,
+        is_stable=score.is_stable,
         beatmap_md5=score.beatmap_md5,
         player_id=score.player_id,
         score=score.score,
@@ -382,6 +383,7 @@ async def get_player_pinned(
 def _top_play_to_result(score: ScoreTopPlay) -> ScoreTopPlayResult:
     return ScoreTopPlayResult(
         id=score.id,
+        is_stable=score.is_stable,
         beatmap_md5=score.beatmap_md5,
         player_id=score.player_id,
         score=score.score,
@@ -443,6 +445,7 @@ def _top_play_with_mode_to_result(
 ) -> ScoreTopPlayWithModeResult:
     return ScoreTopPlayWithModeResult(
         id=score.id,
+        is_stable=score.is_stable,
         beatmap_md5=score.beatmap_md5,
         player_id=score.player_id,
         score=score.score,
@@ -486,12 +489,12 @@ async def pin_score(
     player_id: int,
     score_id: int,
 ) -> ScoreError.OnSuccess[None]:
-    if custom_mode_of(score_id) == CustomMode.LAZER:
-        return ScoreError.INVALID_CUSTOM_MODE
-
     score = await ctx.scores.find_by_id(score_id)
     if not score:
         return ScoreError.SCORE_NOT_FOUND
+
+    if not score.is_stable:
+        return ScoreError.INVALID_CUSTOM_MODE
 
     if score.player_id != player_id:
         return ScoreError.NOT_YOUR_SCORE
@@ -524,20 +527,11 @@ class ScoreDetailResult:
 async def get_score_detail(
     ctx: AbstractContext, score_id: int, *, viewer: SessionData | None = None
 ) -> ScoreError.OnSuccess[ScoreDetailResult]:
-    lazer = custom_mode_of(score_id) == CustomMode.LAZER
-    score = await (
-        ctx.scores.find_lazer_detail(score_id)
-        if lazer
-        else ctx.scores.find_stable_detail(score_id)
-    )
+    score = await ctx.scores.find_detail(score_id)
     if not score or not privileges.can_view(
         score.player.id, privileges.UserPrivileges(score.player.privileges), viewer
     ):
         return ScoreError.SCORE_NOT_FOUND
 
-    global_rank = await (
-        ctx.scores.lazer_global_rank(score_id)
-        if lazer
-        else ctx.scores.stable_global_rank(score_id)
-    )
+    global_rank = await ctx.scores.find_global_rank(score_id)
     return ScoreDetailResult(score=score, global_rank=global_rank)

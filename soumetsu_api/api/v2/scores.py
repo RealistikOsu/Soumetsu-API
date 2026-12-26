@@ -13,7 +13,6 @@ from soumetsu_api.constants import MAX_PAGE
 from soumetsu_api.constants import BoardMode
 from soumetsu_api.constants import CustomMode
 from soumetsu_api.constants import GameMode
-from soumetsu_api.constants import custom_mode_of
 from soumetsu_api.services import scores
 from soumetsu_api.services.beatmaps import split_song
 from soumetsu_api.utilities.mods import Mod
@@ -91,6 +90,7 @@ async def get_top_plays(
         [
             ScoreTopPlayResponse(
                 id=s.id,
+                is_stable=s.is_stable,
                 beatmap_md5=s.beatmap_md5,
                 player_id=s.player_id,
                 score=s.score,
@@ -136,6 +136,7 @@ async def get_top_plays_mixed(ctx: RequiresContext) -> Response:
         [
             ScoreTopPlayMixedResponse(
                 id=s.id,
+                is_stable=s.is_stable,
                 beatmap_md5=s.beatmap_md5,
                 player_id=s.player_id,
                 score=s.score,
@@ -181,6 +182,7 @@ async def get_score(
     return response.create(
         ScoreResponse(
             id=result.id,
+            is_stable=result.is_stable,
             beatmap_md5=result.beatmap_md5,
             player_id=result.player_id,
             score=result.score,
@@ -229,6 +231,7 @@ async def unpin_score(
 def to_response(s: scores.ScoreWithBeatmapResult) -> ScoreWithBeatmapResponse:
     return ScoreWithBeatmapResponse(
         id=s.id,
+        is_stable=s.is_stable,
         beatmap_md5=s.beatmap_md5,
         player_id=s.player_id,
         score=s.score,
@@ -416,7 +419,6 @@ async def get_score_detail(ctx: OptionalAuth, score_id: int) -> Response:
         await scores.get_score_detail(ctx, score_id, viewer=ctx.session)
     )
     s = result.score
-    source = "lazer" if custom_mode_of(score_id) == CustomMode.LAZER else "stable"
 
     beatmap = None
     if s.beatmap:
@@ -436,7 +438,8 @@ async def get_score_detail(ctx: OptionalAuth, score_id: int) -> Response:
     return response.create(
         LazerScoreDetailResponse(
             id=s.id,
-            source=source,
+            is_stable=s.is_stable,
+            source="stable" if s.is_stable else "lazer",
             variant=s.variant,
             play_mode=s.play_mode,
             score=s.score,

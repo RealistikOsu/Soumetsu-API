@@ -319,6 +319,7 @@ async def get_beatmap(
 def _score_response(s: ScoreWithPlayer) -> ScoreResponse:
     return ScoreResponse(
         id=s.id,
+        is_stable=s.is_stable,
         beatmap_md5=s.beatmap_md5,
         player_id=s.player_id,
         score=s.score,

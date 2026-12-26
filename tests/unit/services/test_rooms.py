@@ -12,7 +12,6 @@ from soumetsu_api.api.v2.rooms import DailyChallengeResponse
 from soumetsu_api.api.v2.rooms import PlaylistDetailResponse
 from soumetsu_api.api.v2.rooms import ScoresResponse
 from soumetsu_api.resources.rooms import _stable_plays
-from soumetsu_api.resources.rooms import _window_values
 from soumetsu_api.resources.rooms import STATUS_FILTERS
 from soumetsu_api.resources.rooms import BestScoreData
 from soumetsu_api.resources.rooms import LadderData
@@ -150,7 +149,7 @@ def test_shape_scores_uses_best_row_per_player() -> None:
             max_combo=400,
             rank="S",
             mods='[{"acronym": "HD"}]',
-            created_at=CREATED,
+            ended_at=CREATED,
         ),
         BestScoreData(
             user_id=2,
@@ -159,7 +158,7 @@ def test_shape_scores_uses_best_row_per_player() -> None:
             max_combo=1,
             rank="D",
             mods="[]",
-            created_at=CREATED,
+            ended_at=CREATED,
         ),
         BestScoreData(
             user_id=1,
@@ -168,7 +167,7 @@ def test_shape_scores_uses_best_row_per_player() -> None:
             max_combo=500,
             rank="X",
             mods=None,
-            created_at=CREATED,
+            ended_at=CREATED,
         ),
     ]
 
@@ -457,7 +456,7 @@ def test_stable_mods_use_the_shared_conversion() -> None:
 
 
 def test_stable_scores_show_the_stored_mod_list() -> None:
-    stored = '[{"acronym": "DT", "settings": {"speed_change": 1.2}}]'
+    stored = [{"acronym": "DT", "settings": {"speed_change": 1.2}}]
 
     [score] = rooms.shape_stable_scores(
         [stable_row(1, mods=64, mods_json=stored)], ruleset=0, offset=0
@@ -466,26 +465,33 @@ def test_stable_scores_show_the_stored_mod_list() -> None:
     assert score.mods == [Mod("DT", {"speed_change": 1.2})]
 
 
-def test_stable_queries_are_no_mod_only() -> None:
-    plays = _stable_plays(False, True)
-
-    assert "s.mods = 0" in plays
-    assert "scores_relax" not in plays
-
-
-def test_a_freemod_challenge_takes_every_mod_from_every_board() -> None:
-    plays = _stable_plays(True, True)
-
-    assert "s.mods" not in plays.replace("s.max_combo, s.mods, s.mods_json,", "")
-    assert all(
-        table in plays for table in ("scores s", "scores_relax s", "scores_ap s")
-    )
+def test_only_a_freemod_challenge_takes_plays_with_mods() -> None:
+    assert "s.variant = 0 AND s.legacy_mods = 0" in _stable_plays(False)
+    assert "mods" not in _stable_plays(True)
+    assert "variant" not in _stable_plays(True)
 
 
-def test_stable_window_bounds_compare_as_text() -> None:
-    values = _window_values("abc", 0, 1789920000, 1790006400)
+@pytest.mark.asyncio
+async def test_the_stable_ladder_reads_the_stored_counts_and_mods() -> None:
+    mysql = MockMySQLAdapter()
+    row = {
+        "user_id": 1,
+        "username": "u",
+        "country": "GB",
+        "score": 5,
+        "accuracy": 98.5,
+        "max_combo": 3,
+        "mods": 8,
+        "mods_json": '[{"acronym": "HD"}]',
+        "statistics": '{"great": 95, "ok": 5, "meh": 0, "miss": 0, "geki": 20, "katu": 4}',
+        "plays": 2,
+    }
+    mysql.set_result("FROM scores_new s", [row])
 
-    assert (values["start"], values["end"]) == ("1789920000", "1790006400")
+    [play] = await MockContext(mysql).rooms.list_stable_ladder("a", 0, 0, 1, True, 50, 0)
+
+    assert (play.count_300, play.count_gekis, play.count_katus) == (95, 20, 4)
+    assert play.mods_json is None
 
 
 def test_stable_response_shape() -> None:

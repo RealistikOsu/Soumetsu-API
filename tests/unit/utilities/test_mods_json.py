@@ -4,6 +4,7 @@ from soumetsu_api.resources.scores import ScoreData
 from soumetsu_api.utilities.mods import Mod
 from soumetsu_api.utilities.mods import mods_from_score
 from soumetsu_api.utilities.mods import score_rate
+from soumetsu_api.utilities.mods import sent_mods
 
 ROW = dict(
     id=1,
@@ -25,6 +26,8 @@ ROW = dict(
     accuracy=100.0,
     pp=1.0,
     playtime=1,
+    variant=0,
+    is_stable=True,
 )
 
 
@@ -56,7 +59,7 @@ def test_rate_comes_from_the_stored_list(stored, expected):
 
 
 def test_score_data_works_the_rate_out():
-    stored = '[{"acronym": "DT", "settings": {"speed_change": 1.3}}]'
+    stored = [{"acronym": "DT", "settings": {"speed_change": 1.3}}]
 
     assert ScoreData(**ROW, mods_json=stored).playback_rate == 1.3
     assert ScoreData(**ROW).playback_rate == 1.5
@@ -68,12 +71,9 @@ def test_prefers_the_patchers_own_list():
     assert mods_from_score(1 << 6, stored) == stored
 
 
-def test_score_data_decodes_the_driver_text():
-    score = ScoreData(**ROW, mods_json='[{"acronym": "DT", "settings": {"speed_change": 1.3}}]')
+def test_only_the_patchers_lists_have_classic():
+    sent = [{"acronym": "CL"}, {"acronym": "HD"}]
 
-    assert score.mods_json == [Mod(acronym="DT", settings={"speed_change": 1.3})]
-
-
-def test_score_data_without_a_mod_list():
-    assert ScoreData(**ROW, mods_json=None).mods_json is None
-    assert ScoreData(**ROW).mods_json is None
+    assert sent_mods(sent) == sent
+    assert sent_mods([{"acronym": "HD"}]) is None
+    assert sent_mods([]) is None

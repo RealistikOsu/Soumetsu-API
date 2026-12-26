@@ -5,13 +5,14 @@ from datetime import date
 from datetime import datetime
 
 from pydantic import BaseModel
-from pydantic import field_validator
 
 from soumetsu_api.adapters.mysql import ImplementsMySQL
 from soumetsu_api.resources.ranked_play import RoundBeatmapData
 from soumetsu_api.resources.ranked_play import id_placeholders
 from soumetsu_api.resources.ranked_play import stars_for
+from soumetsu_api.utilities.lazer import legacy_counts
 from soumetsu_api.utilities.mods import Mod
+from soumetsu_api.utilities.mods import sent_mods
 
 STATUS_FILTERS = {
     "active": "ended_at IS NULL",
@@ -19,7 +20,7 @@ STATUS_FILTERS = {
 }
 
 _LADDER = """(SELECT user_id, MAX(total_score) AS best, COUNT(*) AS plays
-              FROM lazer_scores
+              FROM scores_new
               WHERE room_id = :room_id AND room_item_id = :item_id
               GROUP BY user_id) g
              INNER JOIN users u ON u.id = g.user_id AND u.privileges & 1"""
@@ -74,7 +75,7 @@ class BestScoreData(BaseModel):
     max_combo: int
     rank: str
     mods: str | list | None
-    created_at: datetime
+    ended_at: datetime
 
 
 class StableLadderData(BaseModel):
@@ -93,12 +94,6 @@ class StableLadderData(BaseModel):
     count_gekis: int
     count_misses: int
     plays: int
-
-    @field_validator("mods_json", mode="before")
-    @classmethod
-    def _decode_mods_json(cls, value: object) -> object:
-        # The driver returns a JSON column as text.
-        return json.loads(value) if isinstance(value, (str, bytes)) else value
 
 
 class PercentileData(BaseModel):
@@ -125,41 +120,18 @@ class CountData(BaseModel):
     participants: int
 
 
-_PLAY_COLUMNS = (
-    "s.id, s.userid, s.score, s.accuracy, s.max_combo, s.mods, s.mods_json, "
-    "s.`300_count`, s.`100_count`, s.`50_count`, s.katus_count, s.gekis_count, "
-    "s.misses_count, s.time, s.completed"
-)
-
-
-# The plays on the map inside the window, as a table to select from. A freemod challenge takes every play whatever
-# its mods, from the vanilla, relax and autopilot tables alike, while the others take vanilla plays without mods.
-# "+ 0" on completed and play_mode keeps MySQL on the (beatmap_md5, time) index instead of intersecting
-# low-cardinality ones. scores.time is a VARCHAR of unix seconds, so the bounds go in as strings: compared with
-# numbers it is cast on every row and the index can't narrow down the window.
-def _stable_plays(freemod: bool, passed_only: bool) -> str:
-    tables = ("scores", "scores_relax", "scores_ap") if freemod else ("scores",)
-    where = (
-        "s.beatmap_md5 = :md5 AND s.play_mode + 0 = :mode "
-        "AND s.time >= :start AND s.time < :end"
-    )
-    if not freemod:
-        where += " AND s.mods = 0"
-    if passed_only:
-        where += " AND s.completed + 0 >= 2"
-    selects = (
-        f"SELECT {_PLAY_COLUMNS} FROM {table} s WHERE {where}" for table in tables
-    )
-    return "(" + " UNION ALL ".join(selects) + ")"
-
-
-def _window_values(md5: str, mode: int, start: int, end: int) -> dict[str, object]:
-    return {"md5": md5, "mode": mode, "start": str(start), "end": str(end)}
+# The plays on the map inside the window. A freemod challenge takes every play whatever its mods, relax and autopilot
+# included, while the others take vanilla plays without mods.
+def _stable_plays(freemod: bool) -> str:
+    where = """s.beatmap_md5 = :md5 AND s.ruleset_id = :mode AND s.client = 0
+               AND s.ended_at >= FROM_UNIXTIME(:start) AND s.ended_at < FROM_UNIXTIME(:end)"""
+    return where if freemod else f"{where} AND s.variant = 0 AND s.legacy_mods = 0"
 
 
 def _stable_passed(freemod: bool) -> str:
-    return f"""FROM {_stable_plays(freemod, True)} s
-             INNER JOIN users u ON u.id = s.userid AND u.privileges & 1"""
+    return f"""FROM scores_new s
+             INNER JOIN users u ON u.id = s.user_id AND u.privileges & 1
+             WHERE {_stable_plays(freemod)} AND s.status >= 2"""
 
 
 class RoomsRepository:
@@ -251,7 +223,7 @@ class RoomsRepository:
         names, params = id_placeholders(room_ids)
         rows = await self._mysql.fetch_all(
             f"""SELECT g.room_id, COUNT(*) AS participants
-                FROM (SELECT room_id, user_id FROM lazer_scores
+                FROM (SELECT room_id, user_id FROM scores_new
                       WHERE room_id IN ({names})
                       GROUP BY room_id, user_id) g
                 INNER JOIN users u ON u.id = g.user_id AND u.privileges & 1
@@ -263,7 +235,7 @@ class RoomsRepository:
     async def count_item_participants(self, room_id: int) -> list[CountData]:
         rows = await self._mysql.fetch_all(
             """SELECT g.room_id, g.room_item_id, COUNT(*) AS participants
-               FROM (SELECT room_id, room_item_id, user_id FROM lazer_scores
+               FROM (SELECT room_id, room_item_id, user_id FROM scores_new
                      WHERE room_id = :room_id
                      GROUP BY room_id, room_item_id, user_id) g
                INNER JOIN users u ON u.id = g.user_id AND u.privileges & 1
@@ -328,11 +300,11 @@ class RoomsRepository:
             params[f"user_{i}"] = user_id
             params[f"score_{i}"] = score
         rows = await self._mysql.fetch_all(
-            f"""SELECT user_id, total_score, accuracy, max_combo, `rank`, mods, created_at
-                FROM lazer_scores
+            f"""SELECT user_id, total_score, accuracy, max_combo, `rank`, mods, ended_at
+                FROM scores_new
                 WHERE room_id = :room_id AND room_item_id = :item_id
                   AND (user_id, total_score) IN ({pairs})
-                ORDER BY created_at""",
+                ORDER BY ended_at""",
             params,
         )
         return [BestScoreData(**row) for row in rows]
@@ -346,8 +318,8 @@ class RoomsRepository:
         freemod: bool,
     ) -> int:
         count = await self._mysql.fetch_val(
-            f"SELECT COUNT(DISTINCT s.userid) {_stable_passed(freemod)}",
-            _window_values(md5, mode, start, end),
+            f"SELECT COUNT(DISTINCT s.user_id) {_stable_passed(freemod)}",
+            {"md5": md5, "mode": mode, "start": start, "end": end},
         )
         return count or 0
 
@@ -362,12 +334,13 @@ class RoomsRepository:
         rows = await self._mysql.fetch_all(
             f"""SELECT r.n, r.rn, r.best
                 FROM (SELECT g.best,
-                             ROW_NUMBER() OVER (ORDER BY g.best DESC, g.userid) AS rn,
+                             ROW_NUMBER() OVER (ORDER BY g.best DESC, g.user_id) AS rn,
                              COUNT(*) OVER () AS n
-                      FROM (SELECT s.userid, MAX(s.score) AS best {_stable_passed(freemod)}
-                            GROUP BY s.userid) g) r
+                      FROM (SELECT s.user_id, MAX(s.legacy_total_score) AS best
+                            {_stable_passed(freemod)}
+                            GROUP BY s.user_id) g) r
                 WHERE r.rn IN (CEIL(r.n / 10), CEIL(r.n / 2))""",
-            _window_values(md5, mode, start, end),
+            {"md5": md5, "mode": mode, "start": start, "end": end},
         )
         return [PercentileData(**row) for row in rows]
 
@@ -382,27 +355,39 @@ class RoomsRepository:
         offset: int,
     ) -> list[StableLadderData]:
         rows = await self._mysql.fetch_all(
-            f"""SELECT r.userid AS user_id, u.username, u.country, r.score, r.accuracy,
-                      r.max_combo, r.mods, r.mods_json,
-                      r.`300_count` AS count_300, r.`100_count` AS count_100,
-                      r.`50_count` AS count_50, r.katus_count AS count_katus,
-                      r.gekis_count AS count_gekis, r.misses_count AS count_misses,
-                      r.plays
-               FROM (SELECT s.userid, s.score, s.accuracy, s.max_combo, s.mods,
-                            s.mods_json, s.`300_count`, s.`100_count`, s.`50_count`,
-                            s.katus_count, s.gekis_count, s.misses_count, s.time,
-                            s.completed,
-                            ROW_NUMBER() OVER (
-                                PARTITION BY s.userid
-                                ORDER BY (s.completed + 0 >= 2) DESC, s.score DESC,
-                                         s.time, s.id
-                            ) AS rn,
-                            COUNT(*) OVER (PARTITION BY s.userid) AS plays
-                     FROM {_stable_plays(freemod, False)} s) r
-               INNER JOIN users u ON u.id = r.userid AND u.privileges & 1
-               WHERE r.rn = 1 AND r.completed + 0 >= 2
-               ORDER BY r.score DESC, r.time, r.userid
-               LIMIT :limit OFFSET :offset""",
-            _window_values(md5, mode, start, end) | {"limit": limit, "offset": offset},
+            f"""SELECT r.*, u.username, u.country
+                FROM (SELECT s.user_id, s.legacy_total_score AS score,
+                             s.accuracy * 100 AS accuracy, s.max_combo, s.legacy_mods AS mods,
+                             CAST(s.mods AS CHAR) AS mods_json,
+                             CAST(s.statistics AS CHAR) AS statistics, s.status, s.ended_at,
+                             ROW_NUMBER() OVER (
+                                 PARTITION BY s.user_id
+                                 ORDER BY s.status >= 2 DESC, s.legacy_total_score DESC,
+                                          s.ended_at, s.id
+                             ) AS place,
+                             COUNT(*) OVER (PARTITION BY s.user_id) AS plays
+                      FROM scores_new s
+                      WHERE {_stable_plays(freemod)}) r
+                INNER JOIN users u ON u.id = r.user_id AND u.privileges & 1
+                WHERE r.place = 1 AND r.status >= 2
+                ORDER BY r.score DESC, r.ended_at, r.user_id
+                LIMIT :limit OFFSET :offset""",
+            {
+                "md5": md5,
+                "mode": mode,
+                "start": start,
+                "end": end,
+                "limit": limit,
+                "offset": offset,
+            },
         )
-        return [StableLadderData(**row) for row in rows]
+        return [
+            StableLadderData(
+                **{
+                    **row,
+                    **legacy_counts(mode, row["statistics"]),
+                    "mods_json": sent_mods(json.loads(row["mods_json"])),
+                }
+            )
+            for row in rows
+        ]
