@@ -26,8 +26,7 @@ router = APIRouter()
 MOD_FILTER = r"^(NM|(EZ|NF|HT|HD|HR|DT|FL)+)$"
 
 
-class ScoreResponse(BaseModel):
-    id: int
+class ScoreResponse(response.BaseScore):
     beatmap_md5: str
     player_id: int
     score: int
@@ -382,8 +381,7 @@ class LazerScorePlayerResponse(BaseModel):
     is_supporter: bool
 
 
-class LazerScoreDetailResponse(BaseModel):
-    id: int
+class LazerScoreDetailResponse(response.BaseScore):
     source: str
     variant: int
     play_mode: int

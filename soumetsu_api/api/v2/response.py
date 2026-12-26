@@ -5,7 +5,10 @@ from typing import Any
 from fastapi import status
 from fastapi.responses import Response
 from pydantic import BaseModel
+from pydantic import computed_field
 
+from soumetsu_api.constants import CustomMode
+from soumetsu_api.constants import custom_mode_of
 from soumetsu_api.services import ServiceError
 from soumetsu_api.utilities import logging
 
@@ -15,6 +18,15 @@ logger = logging.get_logger(__name__)
 class BaseResponse[T](BaseModel):
     status: int
     data: T
+
+
+class BaseScore(BaseModel):
+    id: int
+
+    @computed_field(description="False for a play set on lazer.")
+    @property
+    def is_stable(self) -> bool:
+        return custom_mode_of(self.id) != CustomMode.LAZER
 
 
 class ServiceInterruptionException(Exception):

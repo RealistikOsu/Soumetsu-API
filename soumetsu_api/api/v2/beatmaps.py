@@ -52,8 +52,7 @@ class ScorePlayerResponse(BaseModel):
     country: str
 
 
-class ScoreResponse(BaseModel):
-    id: int
+class ScoreResponse(response.BaseScore):
     beatmap_md5: str
     player_id: int
     score: int

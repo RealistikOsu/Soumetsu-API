@@ -100,8 +100,7 @@ class ClanTopScoreBeatmapResponse(BaseModel):
     ranked: int
 
 
-class ClanTopScoreResponse(BaseModel):
-    id: int
+class ClanTopScoreResponse(response.BaseScore):
     player_id: int
     username: str
     pp: float
