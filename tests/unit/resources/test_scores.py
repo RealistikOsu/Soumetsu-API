@@ -380,7 +380,7 @@ class TestBeatmapBoard:
     @pytest.mark.parametrize(
         ("custom_mode", "dodge_the_beat", "order"),
         [
-            (0, False, "ORDER BY s.pp DESC, s.id DESC"),
+            (0, False, "ORDER BY s.pp DESC, s.ended_at ASC, s.id ASC"),
             (0, True, "ORDER BY ROUND(s.accuracy * 100, 4) DESC, s.legacy_total_score ASC"),
             (6, False, "ORDER BY s.total_score DESC, s.ended_at ASC"),
             (7, False, "ORDER BY s.pp DESC, s.total_score DESC"),

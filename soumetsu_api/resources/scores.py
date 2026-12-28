@@ -367,11 +367,11 @@ def detail_row_to_data(row: MySQLRow) -> LazerScoreDetailData:
 
 
 def _pp_order(dodge_the_beat: bool) -> str:
-    # A dodge the beat map stores the share of it that was avoided as the accuracy, which is rounded because it
-    # was only kept to single precision. A tie goes to the lower score, then whoever got there first.
+    # A tie goes to whoever got there first. A dodge the beat map stores the share of it that was avoided as the
+    # accuracy, which is rounded because it was only kept to single precision, and looks at the lower score before that.
     if dodge_the_beat:
         return "ROUND(s.accuracy * 100, 4) DESC, s.legacy_total_score ASC, s.ended_at ASC, s.id ASC"
-    return "s.pp DESC, s.id DESC"
+    return "s.pp DESC, s.ended_at ASC, s.id ASC"
 
 
 def _overall_board_order(variant: int) -> str:

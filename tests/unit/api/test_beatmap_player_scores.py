@@ -85,7 +85,7 @@ class TestQueries:
 
         assert [s.id for s in found] == [3]
         assert "s.status >= 2" in mysql.queries[0]
-        assert "ORDER BY s.pp DESC, s.id DESC" in mysql.queries[0]
+        assert "ORDER BY s.pp DESC, s.ended_at ASC, s.id ASC" in mysql.queries[0]
         assert mysql.values[0]["player_id"] == 9
 
     @pytest.mark.asyncio
