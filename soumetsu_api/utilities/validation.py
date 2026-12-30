@@ -158,6 +158,9 @@ def validate_username(username: str) -> None:
             "Your username must contain alphanumerical characters, spaces, or any of _[]-",
         )
 
+    if username != username.strip():
+        raise ValidationError("A username can't start or end with a space.")
+
     if "_" in username and " " in username:
         raise ValidationError("A username can't contain both underscores and spaces.")
 
