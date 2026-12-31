@@ -36,6 +36,7 @@ _ensure_test_env()
 from soumetsu_api.adapters import mysql
 from soumetsu_api.adapters import redis
 from soumetsu_api.adapters import storage
+from soumetsu_api.resources import leaderboard
 from soumetsu_api.services._common import AbstractContext
 
 
@@ -316,6 +317,12 @@ class MockContext(AbstractContext):
     @override
     def _storage(self) -> MockStorageAdapter:  # type: ignore[override]
         return self._storage_adapter
+
+
+@pytest.fixture(autouse=True)
+def forget_overall_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Has every test read the setting it mocks instead of the last test's."""
+    monkeypatch.setattr(leaderboard, "_overall", None)
 
 
 @pytest.fixture

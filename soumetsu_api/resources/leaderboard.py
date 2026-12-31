@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import time
 from bisect import bisect_right
 
 from pydantic import BaseModel
@@ -117,6 +118,11 @@ def _counters(custom_mode: int, user_ids: str) -> tuple[str, str]:
                 ) c ON c.user_id = s.user_id"""
 
 
+# Nearly every request reads the overall setting, so each worker remembers it for a few seconds.
+_OVERALL_TTL = 5.0
+_overall: tuple[float, bool] | None = None
+
+
 class LeaderboardRepository:
     __slots__ = ("_mysql", "_redis")
 
@@ -125,10 +131,15 @@ class LeaderboardRepository:
         self._redis = redis
 
     async def is_overall_enabled(self) -> bool:
+        global _overall
+        if _overall is not None and time.monotonic() < _overall[0]:
+            return _overall[1]
+
         value = await self._mysql.fetch_val(
             "SELECT value_int FROM system_settings WHERE name = 'overall_leaderboards'",
         )
-        return bool(value)
+        _overall = (time.monotonic() + _OVERALL_TTL, bool(value))
+        return _overall[1]
 
     async def get_global(
         self,

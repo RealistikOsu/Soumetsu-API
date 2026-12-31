@@ -8,6 +8,7 @@ from pydantic import TypeAdapter
 from soumetsu_api.constants import BoardMode
 from soumetsu_api.constants import CustomMode
 from soumetsu_api.constants import OverallMode
+from soumetsu_api.resources import leaderboard
 from soumetsu_api.resources.leaderboard import LeaderboardRepository
 from soumetsu_api.resources.leaderboard import _build_leaderboard_key
 from soumetsu_api.resources.scores import ScoresRepository
@@ -56,6 +57,23 @@ async def test_the_first_three_modes_take_both_clients_while_overall_is_on(
     mock_mysql.set_result("system_settings", setting)
 
     assert await find_board(mock_context, custom_mode) == board
+
+
+async def test_the_overall_setting_is_read_again_after_a_few_seconds(
+    mock_context: MockContext,
+    mock_mysql: MockMySQLAdapter,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 100.0
+    monkeypatch.setattr(leaderboard.time, "monotonic", lambda: now)
+    mock_mysql.set_result("system_settings", 1)
+    assert await find_board(mock_context, 0) == OverallMode.VANILLA
+
+    mock_mysql.set_result("system_settings", 0)
+    assert await find_board(mock_context, 0) == OverallMode.VANILLA
+
+    now += 5
+    assert await find_board(mock_context, 0) == CustomMode.VANILLA
 
 
 @pytest.mark.parametrize(
