@@ -191,7 +191,7 @@ STABLE_DETAIL = {
     "statistics": '{"great": 480, "ok": 15, "meh": 3, "miss": 2, "geki": 90, "katu": 8}',
 }
 DETAIL_QUERY = "mu.username AS creator"
-RANK_QUERY = "AS ahead"
+RANK_QUERY = "COUNT(*)"
 
 
 def test_a_lazer_plays_page_has_its_own_mods_and_statistics() -> None:
@@ -235,7 +235,8 @@ class TestDetail:
         self, mock_mysql: MockMySQLAdapter, mock_context: MockContext
     ) -> None:
         mock_mysql.set_result(DETAIL_QUERY, LAZER_DETAIL)
-        mock_mysql.set_result(RANK_QUERY, {"ahead": 4})
+        mock_mysql.set_result("SELECT client, variant", {"client": 1, "variant": 0})
+        mock_mysql.set_result(RANK_QUERY, 4)
 
         result = await scores_service.get_score_detail(mock_context, LAZER_ID)
 
