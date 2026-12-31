@@ -424,22 +424,29 @@ class ScoresRepository:
 
     async def find_global_rank(self, score_id: int) -> int | None:
         """Where a player's best play is among the same client's plays on its map."""
-        # Stable's vanilla boards rank by score and every other one by pp. A tie goes to whoever got there first.
-        key = "IF(s.client = 0 AND s.variant = 0, {0}.legacy_total_score, {0}.pp)"
-        other, own = key.format("o"), key.format("s")
-        row = await self._mysql.fetch_one(
-            f"""SELECT
-                   (SELECT COUNT(*) FROM scores_new o
-                    INNER JOIN users u ON u.id = o.user_id
-                    WHERE o.beatmap_md5 = s.beatmap_md5 AND o.ruleset_id = s.ruleset_id
-                      AND o.variant = s.variant AND o.client = s.client AND o.status = 3
-                      AND u.privileges & 1 > 0
-                      AND ({other} > {own} OR ({other} = {own} AND o.id < s.id))) AS ahead
-               FROM scores_new s
-               WHERE s.id = :id AND s.status = 3""",
+        board = await self._mysql.fetch_one(
+            "SELECT client, variant FROM scores_new WHERE id = :id AND status = 3",
             {"id": score_id},
         )
-        return int(row["ahead"]) + 1 if row else None
+        if board is None:
+            return None
+
+        # Stable's vanilla boards rank by score and every other one by pp. A tie goes to whoever got there first.
+        # Naming the column, and repeating it as a range, lets MySQL read only the better plays when it's indexed.
+        vanilla = board["client"] == _STABLE and board["variant"] == 0
+        key = "legacy_total_score" if vanilla else "pp"
+        ahead = await self._mysql.fetch_val(
+            f"""SELECT COUNT(*)
+                FROM scores_new s
+                INNER JOIN scores_new o ON o.beatmap_md5 = s.beatmap_md5
+                  AND o.ruleset_id = s.ruleset_id AND o.variant = s.variant
+                  AND o.client = s.client AND o.status = 3
+                INNER JOIN users u ON u.id = o.user_id
+                WHERE s.id = :id AND u.privileges & 1 > 0 AND o.{key} >= s.{key}
+                  AND (o.{key} > s.{key} OR o.id < s.id)""",
+            {"id": score_id},
+        )
+        return int(ahead) + 1
 
     async def list_with_beatmap(self, score_ids: list[int]) -> list[ScoreWithBeatmap]:
         placeholders = ", ".join(f":id{i}" for i in range(len(score_ids)))
