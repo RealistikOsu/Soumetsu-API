@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+
 from soumetsu_api.api.v2.beatmaps import ScoreResponse as BoardScoreResponse
 from soumetsu_api.api.v2.clans import ClanTopScoreResponse
 from soumetsu_api.api.v2.scores import LazerScoreDetailResponse

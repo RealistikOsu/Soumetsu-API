@@ -435,7 +435,11 @@ async def get_top_plays(
     offset = (page - 1) * limit
 
     top_scores = await ctx.scores.list_top_plays(
-        mode, board, limit, offset, mods,
+        mode,
+        board,
+        limit,
+        offset,
+        mods,
     )
     return [_top_play_to_result(s) for s in top_scores]
 
@@ -525,11 +529,11 @@ class ScoreDetailResult:
 
 
 async def get_score_detail(
-    ctx: AbstractContext, score_id: int, *, viewer: SessionData | None = None
+    ctx: AbstractContext, score_id: int, *, viewer: SessionData | None = None,
 ) -> ScoreError.OnSuccess[ScoreDetailResult]:
     score = await ctx.scores.find_detail(score_id)
     if not score or not privileges.can_view(
-        score.player.id, privileges.UserPrivileges(score.player.privileges), viewer
+        score.player.id, privileges.UserPrivileges(score.player.privileges), viewer,
     ):
         return ScoreError.SCORE_NOT_FOUND
 

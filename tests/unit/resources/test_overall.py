@@ -21,6 +21,7 @@ from tests.conftest import MockContext
 from tests.conftest import MockMySQLAdapter
 from tests.conftest import MockRedisClient
 
+
 @pytest.mark.parametrize(
     ("custom_mode", "key"),
     [
@@ -59,14 +60,15 @@ async def test_the_first_three_modes_take_both_clients_while_overall_is_on(
 
 
 @pytest.mark.parametrize(
-    ("asked", "mode"), [("0", 0), ("5", 5), ("6", 0), ("7", 1), ("8", 2)],
+    ("asked", "mode"),
+    [("0", 0), ("5", 5), ("6", 0), ("7", 1), ("8", 2)],
 )
 def test_the_old_overall_numbers_still_work(asked: str, mode: int) -> None:
     assert TypeAdapter(BoardMode).validate_python(asked) == mode
 
 
 async def test_dodge_the_beat_maps_stay_on_stable(
-    mock_context: MockContext, mock_mysql: MockMySQLAdapter
+    mock_context: MockContext, mock_mysql: MockMySQLAdapter,
 ) -> None:
     mock_mysql.set_result("system_settings", 1)
     mock_mysql.set_result("s.client = 0", [STABLE_ROW])
@@ -120,11 +122,14 @@ async def test_the_score_ranking_adds_both_clients_for_the_page_only(
     mock_mysql.set_result("ORDER BY SUM(s.ranked_score)", [{"id": 5}, {"id": 6}])
     mock_mysql.set_result(
         "ORDER BY FIELD",
-        [{**player, "id": 5, "ranked_score": 9}, {**player, "id": 6, "ranked_score": 8}],
+        [
+            {**player, "id": 5, "ranked_score": 9},
+            {**player, "id": 6, "ranked_score": 8},
+        ],
     )
 
     entries = await LeaderboardRepository(mock_mysql, MockRedisClient()).list_sorted(
-        0, OverallMode.VANILLA, "score", limit=2, offset=2
+        0, OverallMode.VANILLA, "score", limit=2, offset=2,
     )
 
     assert [(e.id, e.global_rank, e.chosen_mode.ranked_score) for e in entries] == [
@@ -144,14 +149,14 @@ async def test_the_score_ranking_adds_both_clients_for_the_page_only(
     ],
 )
 async def test_lists_of_both_clients_tell_them_apart(
-    mock_mysql: MockMySQLAdapter, method: str, args: tuple
+    mock_mysql: MockMySQLAdapter, method: str, args: tuple,
 ) -> None:
     mock_mysql.set_result(
-        "FROM scores_new", [row | BEATMAP_COLUMNS for row in (STABLE_ROW, LAZER_ROW)]
+        "FROM scores_new", [row | BEATMAP_COLUMNS for row in (STABLE_ROW, LAZER_ROW)],
     )
 
     stable, lazer = await getattr(ScoresRepository(mock_mysql), method)(
-        *args, OverallMode.VANILLA
+        *args, OverallMode.VANILLA,
     )
 
     assert (stable.custom_mode, stable.player_id, stable.score) == (0, 5, 950_000)
@@ -161,7 +166,8 @@ async def test_lists_of_both_clients_tell_them_apart(
 
 
 async def test_top_plays_are_stable_only_while_off(
-    mock_context: MockContext, mock_mysql: MockMySQLAdapter,
+    mock_context: MockContext,
+    mock_mysql: MockMySQLAdapter,
 ) -> None:
     mock_mysql.set_result("system_settings", 0)
 

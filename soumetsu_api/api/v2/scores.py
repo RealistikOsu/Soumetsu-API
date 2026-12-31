@@ -82,7 +82,9 @@ async def get_top_plays(
 ) -> Response:
     wanted = None
     if mods is not None:
-        wanted = [] if mods == "NM" else [mods[i : i + 2] for i in range(0, len(mods), 2)]
+        wanted = (
+            [] if mods == "NM" else [mods[i : i + 2] for i in range(0, len(mods), 2)]
+        )
     result = await scores.get_top_plays(ctx, mode, custom_mode, page, limit, wanted)
     result = response.unwrap(result)
 
@@ -275,7 +277,7 @@ async def get_player_best(
     limit: int = Query(50, ge=1, le=100),
 ) -> Response:
     result = await scores.get_player_best(
-        ctx, user_id, mode, custom_mode, page, limit, viewer=ctx.session
+        ctx, user_id, mode, custom_mode, page, limit, viewer=ctx.session,
     )
     result = response.unwrap(result)
 
@@ -416,7 +418,7 @@ class LazerScoreDetailResponse(response.BaseScore):
 )
 async def get_score_detail(ctx: OptionalAuth, score_id: int) -> Response:
     result = response.unwrap(
-        await scores.get_score_detail(ctx, score_id, viewer=ctx.session)
+        await scores.get_score_detail(ctx, score_id, viewer=ctx.session),
     )
     s = result.score
 
@@ -464,5 +466,5 @@ async def get_score_detail(ctx: OptionalAuth, score_id: int) -> Response:
                 privileges=s.player.privileges,
                 is_supporter=bool(s.player.privileges & UserPrivileges.DONOR),
             ),
-        )
+        ),
     )

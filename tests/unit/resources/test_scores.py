@@ -80,9 +80,11 @@ def test_a_mod_list_from_the_patcher_is_shown() -> None:
     assert score.playback_rate == 1.2
 
 
-@pytest.mark.parametrize(("converted", "shown"), [(950_000, 950_000), (None, 12_000_000)])
+@pytest.mark.parametrize(
+    ("converted", "shown"), [(950_000, 950_000), (None, 12_000_000)],
+)
 def test_beside_lazer_a_stable_play_has_lazers_score_and_classic(
-    converted: int | None, shown: int
+    converted: int | None, shown: int,
 ) -> None:
     score = score_of({**STABLE_ROW, "total_score": converted, "variant": 1}, client=2)
 
@@ -110,7 +112,7 @@ class TestRepository:
     @pytest.mark.asyncio
     @pytest.mark.parametrize(("custom_mode", "variant"), LAZER_MODES)
     async def test_best_plays_carry_their_beatmap(
-        self, custom_mode: CustomMode, variant: int
+        self, custom_mode: CustomMode, variant: int,
     ) -> None:
         mysql = RecordingMySQL()
         mysql.set_result("s.client = 1", [{**LAZER_ROW, **BEATMAP_COLUMNS}])
@@ -124,7 +126,7 @@ class TestRepository:
     @pytest.mark.parametrize("custom_mode", [m for m, _ in LAZER_MODES])
     @pytest.mark.parametrize("method", ["list_player_firsts", "list_player_pinned"])
     async def test_lazer_has_no_firsts_or_pins(
-        self, mock_mysql: MockMySQLAdapter, method: str, custom_mode: CustomMode
+        self, mock_mysql: MockMySQLAdapter, method: str, custom_mode: CustomMode,
     ) -> None:
         repository = scores.ScoresRepository(mock_mysql)
 
@@ -133,7 +135,7 @@ class TestRepository:
 
 @pytest.mark.asyncio
 async def test_lazer_scores_cannot_be_pinned(
-    mock_context: MockContext, mock_mysql: MockMySQLAdapter
+    mock_context: MockContext, mock_mysql: MockMySQLAdapter,
 ) -> None:
     mock_mysql.set_result("FROM scores_new", LAZER_ROW)
 
@@ -216,7 +218,7 @@ def test_a_play_on_a_deleted_map_has_no_beatmap() -> None:
 class TestDetail:
     @pytest.mark.asyncio
     async def test_hides_restricted_players(
-        self, mock_mysql: MockMySQLAdapter, mock_context: MockContext
+        self, mock_mysql: MockMySQLAdapter, mock_context: MockContext,
     ) -> None:
         mock_mysql.set_result(DETAIL_QUERY, {**LAZER_DETAIL, "privileges": 2})
 
@@ -232,7 +234,7 @@ class TestDetail:
 
     @pytest.mark.asyncio
     async def test_rank_is_one_past_the_players_ahead(
-        self, mock_mysql: MockMySQLAdapter, mock_context: MockContext
+        self, mock_mysql: MockMySQLAdapter, mock_context: MockContext,
     ) -> None:
         mock_mysql.set_result(DETAIL_QUERY, LAZER_DETAIL)
         mock_mysql.set_result("SELECT client, variant", {"client": 1, "variant": 0})
@@ -245,7 +247,7 @@ class TestDetail:
 
     @pytest.mark.asyncio
     async def test_no_rank_when_not_the_players_best(
-        self, mock_mysql: MockMySQLAdapter, mock_context: MockContext
+        self, mock_mysql: MockMySQLAdapter, mock_context: MockContext,
     ) -> None:
         mock_mysql.set_result(DETAIL_QUERY, LAZER_DETAIL)
 
@@ -283,10 +285,11 @@ def test_a_stable_plays_page_shows_the_patchers_mods_untouched() -> None:
 
 
 @pytest.mark.parametrize(
-    ("status", "passed", "has_replay"), [(3, True, True), (2, True, False), (0, False, False)]
+    ("status", "passed", "has_replay"),
+    [(3, True, True), (2, True, False), (0, False, False)],
 )
 def test_only_a_stable_best_has_a_replay(
-    status: int, passed: bool, has_replay: bool
+    status: int, passed: bool, has_replay: bool,
 ) -> None:
     detail = scores.detail_row_to_data({**STABLE_DETAIL, "status": status})
 
@@ -382,19 +385,23 @@ class TestBeatmapBoard:
         ("custom_mode", "dodge_the_beat", "order"),
         [
             (0, False, "ORDER BY s.pp DESC, s.ended_at ASC, s.id ASC"),
-            (0, True, "ORDER BY ROUND(s.accuracy * 100, 4) DESC, s.legacy_total_score ASC"),
+            (
+                0,
+                True,
+                "ORDER BY ROUND(s.accuracy * 100, 4) DESC, s.legacy_total_score ASC",
+            ),
             (6, False, "ORDER BY s.total_score DESC, s.ended_at ASC"),
             (7, False, "ORDER BY s.pp DESC, s.total_score DESC"),
         ],
     )
     async def test_each_board_has_its_order(
-        self, custom_mode: int, dodge_the_beat: bool, order: str
+        self, custom_mode: int, dodge_the_beat: bool, order: str,
     ) -> None:
         mysql = MockMySQLAdapter()
         mysql.set_result(order, [STABLE_ROW])
 
         board = await scores.ScoresRepository(mysql).list_beatmap_scores(
-            "a" * 32, 2, custom_mode, dodge_the_beat=dodge_the_beat
+            "a" * 32, 2, custom_mode, dodge_the_beat=dodge_the_beat,
         )
 
         assert [s.player.username for s in board] == ["u"]

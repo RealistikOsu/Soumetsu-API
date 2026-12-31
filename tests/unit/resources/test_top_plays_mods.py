@@ -28,7 +28,8 @@ def queries(mock_mysql: MockMySQLAdapter, monkeypatch: pytest.MonkeyPatch) -> li
 
 
 async def test_stable_plays_match_the_mods_exactly(
-    mock_mysql: MockMySQLAdapter, queries: list[str],
+    mock_mysql: MockMySQLAdapter,
+    queries: list[str],
 ) -> None:
     await ScoresRepository(mock_mysql).list_top_plays(0, 0, mods=["HD", "DT"])
 
@@ -37,7 +38,8 @@ async def test_stable_plays_match_the_mods_exactly(
 
 
 async def test_lazer_plays_have_the_mods_and_no_others(
-    mock_mysql: MockMySQLAdapter, queries: list[str],
+    mock_mysql: MockMySQLAdapter,
+    queries: list[str],
 ) -> None:
     await ScoresRepository(mock_mysql).list_top_plays(0, 3, mods=["DT"])
 
@@ -46,7 +48,8 @@ async def test_lazer_plays_have_the_mods_and_no_others(
 
 
 async def test_overall_plays_are_narrowed_on_both_clients(
-    mock_mysql: MockMySQLAdapter, queries: list[str],
+    mock_mysql: MockMySQLAdapter,
+    queries: list[str],
 ) -> None:
     await ScoresRepository(mock_mysql).list_top_plays(0, 6, mods=["HD"])
 
@@ -55,7 +58,8 @@ async def test_overall_plays_are_narrowed_on_both_clients(
 
 
 async def test_no_mods_match_plays_without_any(
-    mock_mysql: MockMySQLAdapter, queries: list[str],
+    mock_mysql: MockMySQLAdapter,
+    queries: list[str],
 ) -> None:
     await ScoresRepository(mock_mysql).list_top_plays(0, 6, mods=[])
 
@@ -65,7 +69,9 @@ async def test_no_mods_match_plays_without_any(
 
 @pytest.mark.parametrize("custom_mode", [0, 3, 6])
 async def test_no_filter_leaves_mods_alone(
-    mock_mysql: MockMySQLAdapter, queries: list[str], custom_mode: int,
+    mock_mysql: MockMySQLAdapter,
+    queries: list[str],
+    custom_mode: int,
 ) -> None:
     await ScoresRepository(mock_mysql).list_top_plays(0, custom_mode)
 

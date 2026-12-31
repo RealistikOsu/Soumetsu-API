@@ -29,7 +29,7 @@ def _context() -> SimpleNamespace:
     ],
 )
 async def test_history_reads_the_recorded_mode(
-    custom_mode: CustomMode, mode: int, history_mode: int
+    custom_mode: CustomMode, mode: int, history_mode: int,
 ) -> None:
     ctx = _context()
 
