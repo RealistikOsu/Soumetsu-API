@@ -469,13 +469,20 @@ class ScoresRepository:
     ) -> list[ScoreWithBeatmap]:
         client, variant = divmod(custom_mode, 3)
         rows = await self._mysql.fetch_all(
+            # The page's ids come first, so the plays before it are never read in full.
             f"""SELECT {SCORE_COLUMNS}, {BEATMAP_COLUMNS}
-                FROM scores_new s
+                FROM (
+                    SELECT s.id
+                    FROM scores_new s
+                    INNER JOIN beatmaps b ON b.beatmap_md5 = s.beatmap_md5
+                    WHERE s.user_id = :player_id AND s.ruleset_id = :mode
+                      AND s.variant = :variant{_client_filter(client)}{_pp_filter(client)}
+                    ORDER BY s.pp DESC, s.id DESC
+                    LIMIT :limit OFFSET :offset
+                ) page
+                INNER JOIN scores_new s ON s.id = page.id
                 INNER JOIN beatmaps b ON b.beatmap_md5 = s.beatmap_md5
-                WHERE s.user_id = :player_id AND s.ruleset_id = :mode
-                  AND s.variant = :variant{_client_filter(client)}{_pp_filter(client)}
-                ORDER BY s.pp DESC, s.id DESC
-                LIMIT :limit OFFSET :offset""",
+                ORDER BY s.pp DESC, s.id DESC""",
             {
                 "player_id": player_id,
                 "mode": mode,
