@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-
 from dataclasses import dataclass
 from pathlib import Path
 from typing import override
@@ -477,7 +476,7 @@ async def regenerate_invite(
 
 
 async def _ranking_rows(
-    ctx: AbstractContext, mode: int, custom_mode: int
+    ctx: AbstractContext, mode: int, custom_mode: int,
 ) -> list[ClanLeaderboardRow]:
     return await ctx.cache.get_or_load(
         f"clan_ranking:{mode}:{custom_mode}",

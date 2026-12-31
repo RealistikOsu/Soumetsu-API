@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+
 from soumetsu_api.api.v2 import beatmaps as routes
 from soumetsu_api.api.v2.response import ServiceInterruptionException
 from soumetsu_api.constants import CustomMode
@@ -80,7 +81,7 @@ class TestQueries:
         mysql.set_result("FROM scores_new s", [SCORE_ROW])
 
         found = await scores.ScoresRepository(mysql).list_player_beatmap_scores(
-            MD5, 9, 0, 0
+            MD5, 9, 0, 0,
         )
 
         assert [s.id for s in found] == [3]
@@ -93,7 +94,7 @@ class TestQueries:
         mysql = RecordingMySQL()
 
         await scores.ScoresRepository(mysql).list_player_beatmap_scores(
-            MD5, 9, 2, 0, dodge_the_beat=True
+            MD5, 9, 2, 0, dodge_the_beat=True,
         )
 
         assert "ORDER BY ROUND(s.accuracy * 100, 4) DESC" in mysql.queries[0]
@@ -108,12 +109,12 @@ class TestQueries:
         ],
     )
     async def test_a_mode_is_one_client_and_variant(
-        self, custom_mode: CustomMode, client: str, variant: int
+        self, custom_mode: CustomMode, client: str, variant: int,
     ) -> None:
         mysql = RecordingMySQL()
 
         await scores.ScoresRepository(mysql).list_player_beatmap_scores(
-            MD5, 9, 0, custom_mode, limit=20, offset=40
+            MD5, 9, 0, custom_mode, limit=20, offset=40,
         )
 
         assert client in mysql.queries[0]
@@ -125,7 +126,7 @@ class TestService:
     @pytest.mark.asyncio
     async def test_an_unknown_player_is_not_found(self) -> None:
         result = await scores_service.get_player_beatmap_scores(
-            context(MockMySQLAdapter()), MD5, 9, 0, 0
+            context(MockMySQLAdapter()), MD5, 9, 0, 0,
         )
 
         assert result == scores_service.ScoreError.USER_NOT_FOUND
@@ -136,7 +137,7 @@ class TestService:
         mysql.set_result("FROM users", {**USER_ROW, "privileges": 2})
 
         result = await scores_service.get_player_beatmap_scores(
-            context(mysql), MD5, 9, 0, 0, viewer=None
+            context(mysql), MD5, 9, 0, 0, viewer=None,
         )
 
         assert result == scores_service.ScoreError.USER_RESTRICTED
@@ -147,7 +148,7 @@ class TestService:
         mysql.set_result("FROM users", USER_ROW)
 
         await scores_service.get_player_beatmap_scores(
-            context(mysql), MD5, 9, 0, 0, page=3, limit=500
+            context(mysql), MD5, 9, 0, 0, page=3, limit=500,
         )
 
         assert mysql.values[0]["limit"] == 100
@@ -184,7 +185,7 @@ class TestRoutes:
         mysql.set_result("FROM scores_new s", [])
 
         reply = await routes.get_player_beatmap_scores(
-            context(mysql), 10, 9, GameMode.STD, CustomMode.VANILLA, page=1, limit=50
+            context(mysql), 10, 9, GameMode.STD, CustomMode.VANILLA, page=1, limit=50,
         )
 
         assert reply.status_code == 200

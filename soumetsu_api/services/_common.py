@@ -191,6 +191,9 @@ async def find_board(ctx: AbstractContext, custom_mode: int) -> int | None:
     overall leaderboards are on, and stable alone while they are off."""
     if not is_valid_custom_mode(custom_mode):
         return None
-    if custom_mode in STABLE_CUSTOM_MODES and await ctx.leaderboard.is_overall_enabled():
+    if (
+        custom_mode in STABLE_CUSTOM_MODES
+        and await ctx.leaderboard.is_overall_enabled()
+    ):
         return OverallMode.VANILLA + custom_mode
     return custom_mode

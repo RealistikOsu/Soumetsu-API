@@ -19,9 +19,9 @@ class CacheRepository:
     def __init__(self, redis: RedisClient) -> None:
         self._redis = redis
 
-    async def get_or_load[T](
-        self, key: str, kind: type[T], load: Callable[[], Awaitable[T]]
-    ) -> T:
+    async def get_or_load[
+        T
+    ](self, key: str, kind: type[T], load: Callable[[], Awaitable[T]]) -> T:
         key = f"soumetsuapi:cache:{key}"
         adapter = TypeAdapter(kind)
 
@@ -35,6 +35,6 @@ class CacheRepository:
 
         value = await load()
         await self._redis.set(
-            key, adapter.dump_json(value, round_trip=True), ex=_TTL_SECONDS
+            key, adapter.dump_json(value, round_trip=True), ex=_TTL_SECONDS,
         )
         return value

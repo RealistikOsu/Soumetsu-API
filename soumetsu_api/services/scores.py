@@ -440,7 +440,9 @@ async def get_top_plays(
     # Only the pages people open are kept, so that no request can fill Redis.
     if mods is None and 0 <= offset < 500:
         top_scores = await ctx.cache.get_or_load(
-            f"top_plays:{mode}:{board}:{limit}:{offset}", list[ScoreTopPlay], load,
+            f"top_plays:{mode}:{board}:{limit}:{offset}",
+            list[ScoreTopPlay],
+            load,
         )
     else:
         top_scores = await load()
@@ -536,11 +538,11 @@ class ScoreDetailResult:
 
 
 async def get_score_detail(
-    ctx: AbstractContext, score_id: int, *, viewer: SessionData | None = None
+    ctx: AbstractContext, score_id: int, *, viewer: SessionData | None = None,
 ) -> ScoreError.OnSuccess[ScoreDetailResult]:
     score = await ctx.scores.find_detail(score_id)
     if not score or not privileges.can_view(
-        score.player.id, privileges.UserPrivileges(score.player.privileges), viewer
+        score.player.id, privileges.UserPrivileges(score.player.privileges), viewer,
     ):
         return ScoreError.SCORE_NOT_FOUND
 
