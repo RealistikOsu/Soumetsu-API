@@ -102,7 +102,7 @@ async def get_global(
     keys: ManiaKeys | None = Query(None),
 ) -> Response:
     result = await leaderboard.get_global(
-        ctx, mode, custom_mode, page, limit, sort, keys
+        ctx, mode, custom_mode, page, limit, sort, keys,
     )
     result = response.unwrap(result)
 

@@ -11,7 +11,6 @@ import pytest
 from soumetsu_api.api.v2.rooms import DailyChallengeResponse
 from soumetsu_api.api.v2.rooms import PlaylistDetailResponse
 from soumetsu_api.api.v2.rooms import ScoresResponse
-from soumetsu_api.resources.rooms import _stable_plays
 from soumetsu_api.resources.rooms import STATUS_FILTERS
 from soumetsu_api.resources.rooms import BestScoreData
 from soumetsu_api.resources.rooms import LadderData
@@ -19,6 +18,7 @@ from soumetsu_api.resources.rooms import PercentileData
 from soumetsu_api.resources.rooms import RoomData
 from soumetsu_api.resources.rooms import RoomItemData
 from soumetsu_api.resources.rooms import StableLadderData
+from soumetsu_api.resources.rooms import _stable_plays
 from soumetsu_api.services import is_error
 from soumetsu_api.services import rooms
 from soumetsu_api.services.rooms import Mod
@@ -40,7 +40,7 @@ ROOM = RoomData(
 
 
 def make_item(
-    item_id: int, stars: float | None, set_id: int | None = 5
+    item_id: int, stars: float | None, set_id: int | None = 5,
 ) -> RoomItemData:
     return RoomItemData(
         room_id=3,
@@ -228,7 +228,7 @@ def test_playlist_response_keeps_shapes() -> None:
     )
 
     dumped = PlaylistDetailResponse.model_validate(asdict(detail)).model_dump(
-        mode="json"
+        mode="json",
     )
 
     assert dumped["room"]["created_at"] == "2026-10-01T12:00:00Z"
@@ -256,7 +256,7 @@ def test_daily_response_serialises_date() -> None:
     )
 
     dumped = DailyChallengeResponse.model_validate(asdict(result)).model_dump(
-        mode="json"
+        mode="json",
     )
 
     assert dumped["date"] == "2026-10-01"
@@ -366,7 +366,7 @@ async def test_a_challenge_stays_secret_until_its_own_start() -> None:
     mysql.set_result(
         "FROM lazer_daily_challenges d",
         challenge_row(
-            now.date(), starts_at=(now + timedelta(hours=2)).replace(tzinfo=None)
+            now.date(), starts_at=(now + timedelta(hours=2)).replace(tzinfo=None),
         ),
     )
     ctx = MockContext(mysql)
@@ -459,7 +459,7 @@ def test_stable_scores_show_the_stored_mod_list() -> None:
     stored = [{"acronym": "DT", "settings": {"speed_change": 1.2}}]
 
     [score] = rooms.shape_stable_scores(
-        [stable_row(1, mods=64, mods_json=stored)], ruleset=0, offset=0
+        [stable_row(1, mods=64, mods_json=stored)], ruleset=0, offset=0,
     )
 
     assert score.mods == [Mod("DT", {"speed_change": 1.2})]
@@ -488,7 +488,9 @@ async def test_the_stable_ladder_reads_the_stored_counts_and_mods() -> None:
     }
     mysql.set_result("FROM scores_new s", [row])
 
-    [play] = await MockContext(mysql).rooms.list_stable_ladder("a", 0, 0, 1, True, 50, 0)
+    [play] = await MockContext(mysql).rooms.list_stable_ladder(
+        "a", 0, 0, 1, True, 50, 0,
+    )
 
     assert (play.count_300, play.count_gekis, play.count_katus) == (95, 20, 4)
     assert play.mods_json is None

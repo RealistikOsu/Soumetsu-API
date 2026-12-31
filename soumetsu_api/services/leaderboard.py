@@ -126,9 +126,7 @@ async def get_global(
     offset = (page - 1) * limit
 
     if sort == "pp":
-        entries = await ctx.leaderboard.get_global(
-            mode, board, limit, offset, keys
-        )
+        entries = await ctx.leaderboard.get_global(mode, board, limit, offset, keys)
     else:
         entries = await ctx.leaderboard.list_sorted(
             mode,

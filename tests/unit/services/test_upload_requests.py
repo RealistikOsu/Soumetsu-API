@@ -60,7 +60,7 @@ class TestVote:
 class TestCreateRequest:
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
-        "row", [SCORE_ROW | {"player_id": 9}, LAZER_ROW | {"player_id": PLAYER}]
+        "row", [SCORE_ROW | {"player_id": 9}, LAZER_ROW | {"player_id": PLAYER}],
     )
     async def test_only_takes_the_players_own_stable_scores(
         self,

@@ -245,7 +245,7 @@ class RoomsRepository:
         return [CountData(**row) for row in rows]
 
     async def list_percentiles(
-        self, room_id: int, item_id: int
+        self, room_id: int, item_id: int,
     ) -> list[PercentileData]:
         rows = await self._mysql.fetch_all(
             f"""SELECT r.n, r.rn, r.best
@@ -387,7 +387,7 @@ class RoomsRepository:
                     **row,
                     **legacy_counts(mode, row["statistics"]),
                     "mods_json": sent_mods(json.loads(row["mods_json"])),
-                }
+                },
             )
             for row in rows
         ]
