@@ -91,7 +91,7 @@ class UserStatsRepository:
         return UserStatsData(**row) if row else None
 
     async def _get_overall_stats(
-        self, user_id: int, mode: int, custom_mode: int
+        self, user_id: int, mode: int, custom_mode: int,
     ) -> UserStatsData | None:
         """The overall row only holds pp and accuracy, so the counters are stable's and lazer's added together."""
         row = await self._mysql.fetch_one(

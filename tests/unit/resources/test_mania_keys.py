@@ -89,7 +89,7 @@ async def test_only_vanilla_mania_pp_has_key_rankings(
     sort: str,
 ) -> None:
     result = await leaderboard_service.get_global(
-        mock_context, mode, custom_mode, sort=sort, keys=4
+        mock_context, mode, custom_mode, sort=sort, keys=4,
     )
 
     assert result == leaderboard_service.LeaderboardError.INVALID_KEYS

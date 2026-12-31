@@ -61,7 +61,9 @@ def _mods_filter(mods: list[str] | None) -> str:
                                '{json.dumps(_LAZER_NAMES.get(mod, [mod]))}')"""
         for mod in mods
     )
-    allowed = _IGNORED_MODS + [name for mod in mods for name in _LAZER_NAMES.get(mod, [mod])]
+    allowed = _IGNORED_MODS + [
+        name for mod in mods for name in _LAZER_NAMES.get(mod, [mod])
+    ]
     # The bits are in the index, so most stable plays are skipped without reading their list. An empty list has no
     # acronyms to compare, which is NULL.
     return f""" AND (s.client = {_LAZER} OR s.legacy_mods & ~{_IGNORED_BITS} = {bits}){wanted}
@@ -91,7 +93,7 @@ def _pp_filter(client: int) -> str:
 
 
 def _top_plays_select(
-    mode: int, variant: int, client: int, mods: list[str] | None = None
+    mode: int, variant: int, client: int, mods: list[str] | None = None,
 ) -> str:
     # Walks the index in pp order and stops at the page, instead of ranking every score first.
     return f"""SELECT /*+ JOIN_ORDER(s, b, u) INDEX(s mode_top) */
@@ -135,7 +137,9 @@ def score_row_to_data(row: MySQLRow, client: int = _STABLE) -> dict:
     return data | {
         "score": row["total_score"] if converted else row["legacy_total_score"],
         "mods": row["legacy_mods"],
-        "mods_json": mods_from_score(row["legacy_mods"], sent) if client == _BOTH else sent,
+        "mods_json": (
+            mods_from_score(row["legacy_mods"], sent) if client == _BOTH else sent
+        ),
         "completed": row["status"],
         "has_replay": None,
     }
@@ -277,7 +281,8 @@ def stable_statistics(row: dict) -> dict[str, int]:
 
 def avoided_counts(row: dict) -> dict:
     """A dodge the beat play with the objects the player avoided as the ones they hit, which is how the game
-    shows it, so the grade and statistics agree with the accuracy that is stored for it."""
+    shows it, so the grade and statistics agree with the accuracy that is stored for it.
+    """
     return {
         **row,
         "count_300": row["count_misses"],
@@ -631,7 +636,7 @@ class ScoresRepository:
         plays = [
             ScoreTopPlayWithMode(
                 **score_row_to_data(row)
-                | {"custom_mode": row["client"] * 3 + row["variant"]}
+                | {"custom_mode": row["client"] * 3 + row["variant"]},
             )
             for row in rows
         ]
@@ -649,7 +654,7 @@ class ScoresRepository:
         client, variant = divmod(custom_mode, 3)
         if client == _BOTH:
             return await self._list_overall_beatmap_scores(
-                beatmap_md5, mode, variant, limit, offset
+                beatmap_md5, mode, variant, limit, offset,
             )
 
         rows = await self._mysql.fetch_all(
@@ -673,10 +678,11 @@ class ScoresRepository:
         return [_board_score(row, client) for row in rows]
 
     async def _list_overall_beatmap_scores(
-        self, beatmap_md5: str, mode: int, variant: int, limit: int, offset: int
+        self, beatmap_md5: str, mode: int, variant: int, limit: int, offset: int,
     ) -> list[ScoreWithPlayer]:
         """One entry per player, the better of their stable best and their lazer plays. Stable plays compete with
-        their score converted to lazer's scoring, so one that hasn't been converted yet is left off."""
+        their score converted to lazer's scoring, so one that hasn't been converted yet is left off.
+        """
         order = _overall_board_order(variant)
         rows = await self._mysql.fetch_all(
             f"""SELECT {SCORE_COLUMNS}, {_PLAYER_COLUMNS}
