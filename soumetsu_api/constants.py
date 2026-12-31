@@ -41,7 +41,8 @@ class CustomMode(IntEnum):
 
 class OverallMode(IntEnum):
     """Stable and lazer taken together, numbered on from CustomMode. A request asks for these with vanilla, relax
-    and autopilot, which find_board turns into them while the overall_leaderboards setting is on."""
+    and autopilot, which find_board turns into them while the overall_leaderboards setting is on.
+    """
 
     VANILLA = 6
     RELAX = 7

@@ -5,7 +5,7 @@ from httpx import AsyncClient
 @pytest.mark.asyncio
 @pytest.mark.parametrize("custom_mode", [6, 7, 8])
 async def test_recent_takes_the_overall_modes_best_does(
-    test_client: AsyncClient, custom_mode: int
+    test_client: AsyncClient, custom_mode: int,
 ) -> None:
     query = f"mode=0&custom_mode={custom_mode}"
     best = await test_client.get(f"/api/v2/users/9/scores/best?{query}")
@@ -25,7 +25,8 @@ async def test_score_detail_reads_the_session(test_client: AsyncClient) -> None:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("custom_mode", [6, 7, 8])
 async def test_top_plays_take_the_overall_modes(
-    test_client: AsyncClient, custom_mode: int,
+    test_client: AsyncClient,
+    custom_mode: int,
 ) -> None:
     response = await test_client.get(
         f"/api/v2/scores/top?mode=0&custom_mode={custom_mode}",
@@ -37,10 +38,19 @@ async def test_top_plays_take_the_overall_modes(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("mods", "accepted"),
-    [("NM", True), ("HD", True), ("HDDT", True), ("XX", False), ("NMHD", False), ("H", False)],
+    [
+        ("NM", True),
+        ("HD", True),
+        ("HDDT", True),
+        ("XX", False),
+        ("NMHD", False),
+        ("H", False),
+    ],
 )
 async def test_top_plays_take_a_mod_filter(
-    test_client: AsyncClient, mods: str, accepted: bool,
+    test_client: AsyncClient,
+    mods: str,
+    accepted: bool,
 ) -> None:
     response = await test_client.get(f"/api/v2/scores/top?mode=0&mods={mods}")
 

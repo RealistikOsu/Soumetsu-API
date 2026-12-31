@@ -106,7 +106,9 @@ def _counters(custom_mode: int, user_ids: str) -> tuple[str, str]:
     so there they are stable's and lazer's added together."""
     if custom_mode not in OVERALL_VARIANTS:
         return "s", ""
-    return "c", f"""
+    return (
+        "c",
+        f"""
                 LEFT JOIN (
                     SELECT user_id, CAST(SUM(playcount) AS SIGNED) AS playcount,
                            CAST(SUM(total_score) AS SIGNED) AS total_score,
@@ -115,7 +117,8 @@ def _counters(custom_mode: int, user_ids: str) -> tuple[str, str]:
                     WHERE user_id IN ({user_ids}) AND client < 2
                       AND variant = :variant AND mode = :mode
                     GROUP BY user_id
-                ) c ON c.user_id = s.user_id"""
+                ) c ON c.user_id = s.user_id""",
+    )
 
 
 # Nearly every request reads the overall setting, so each worker remembers it for a few seconds.
@@ -370,7 +373,7 @@ class LeaderboardRepository:
         ]
 
     async def _list_overall_sorted_ids(
-        self, sort: str, country_filter: str, params: dict[str, str | int]
+        self, sort: str, country_filter: str, params: dict[str, str | int],
     ) -> list[int]:
         if sort == "coins":
             query = f"""
@@ -393,7 +396,7 @@ class LeaderboardRepository:
             """
             unused = ("client",)
         rows = await self._mysql.fetch_all(
-            query, {key: value for key, value in params.items() if key not in unused}
+            query, {key: value for key, value in params.items() if key not in unused},
         )
         return [row["id"] for row in rows]
 
