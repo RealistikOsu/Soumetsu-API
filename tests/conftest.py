@@ -241,7 +241,7 @@ class MockRedisClient:
     async def get(self, key: str) -> Any:
         return self._data.get(key)
 
-    async def set(self, key: str, value: Any) -> None:
+    async def set(self, key: str, value: Any, ex: int | None = None) -> None:
         self._data[key] = value
 
     async def delete(self, key: str) -> None:

@@ -23,6 +23,7 @@ from soumetsu_api.resources import AchievementsRepository
 from soumetsu_api.resources import AdminRepository
 from soumetsu_api.resources import BadgesRepository
 from soumetsu_api.resources import BeatmapsRepository
+from soumetsu_api.resources import CacheRepository
 from soumetsu_api.resources import ClanFilesRepository
 from soumetsu_api.resources import ClansRepository
 from soumetsu_api.resources import CommentsRepository
@@ -119,6 +120,10 @@ class AbstractContext(ABC):
     @property
     def leaderboard(self) -> LeaderboardRepository:
         return LeaderboardRepository(self._mysql, self._redis)
+
+    @property
+    def cache(self) -> CacheRepository:
+        return CacheRepository(self._redis)
 
     @property
     def clans(self) -> ClansRepository:
