@@ -476,6 +476,16 @@ async def regenerate_invite(
     return invite
 
 
+async def _ranking_rows(
+    ctx: AbstractContext, mode: int, custom_mode: int
+) -> list[ClanLeaderboardRow]:
+    return await ctx.cache.get_or_load(
+        f"clan_ranking:{mode}:{custom_mode}",
+        list[ClanLeaderboardRow],
+        lambda: ctx.clans.list_leaderboard_rows(mode, custom_mode),
+    )
+
+
 async def get_clan_stats(
     ctx: AbstractContext,
     clan_id: int,
@@ -490,7 +500,7 @@ async def get_clan_stats(
 
     clan, rows = await asyncio.gather(
         ctx.clans.get_by_id(clan_id),
-        ctx.clans.list_leaderboard_rows(mode, custom_mode),
+        _ranking_rows(ctx, mode, custom_mode),
     )
     if not clan:
         return ClanError.CLAN_NOT_FOUND
@@ -541,7 +551,7 @@ async def get_clan_leaderboard(
 
     # Two queries for every clan at once; one per clan made the page take seconds.
     rows, member_counts = await asyncio.gather(
-        ctx.clans.list_leaderboard_rows(mode, custom_mode),
+        _ranking_rows(ctx, mode, custom_mode),
         ctx.clans.get_member_counts(),
     )
 

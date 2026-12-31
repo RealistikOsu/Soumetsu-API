@@ -434,9 +434,16 @@ async def get_top_plays(
         limit = 100
     offset = (page - 1) * limit
 
-    top_scores = await ctx.scores.list_top_plays(
-        mode, board, limit, offset, mods,
-    )
+    async def load() -> list[ScoreTopPlay]:
+        return await ctx.scores.list_top_plays(mode, board, limit, offset, mods)
+
+    # Only the pages people open are kept, so that no request can fill Redis.
+    if mods is None and 0 <= offset < 500:
+        top_scores = await ctx.cache.get_or_load(
+            f"top_plays:{mode}:{board}:{limit}:{offset}", list[ScoreTopPlay], load,
+        )
+    else:
+        top_scores = await load()
     return [_top_play_to_result(s) for s in top_scores]
 
 
@@ -480,7 +487,11 @@ def _top_play_with_mode_to_result(
 async def get_top_plays_all_modes(
     ctx: AbstractContext,
 ) -> list[ScoreTopPlayWithModeResult]:
-    top_scores = await ctx.scores.list_top_plays_all_modes()
+    top_scores = await ctx.cache.get_or_load(
+        "top_plays:all_modes",
+        list[ScoreTopPlayWithMode],
+        ctx.scores.list_top_plays_all_modes,
+    )
     return [_top_play_with_mode_to_result(s) for s in top_scores]
 
 

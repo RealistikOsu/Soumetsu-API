@@ -99,3 +99,18 @@ async def test_stats_for_clan_without_public_members() -> None:
 
     assert stats.rank == 0
     assert stats.total_pp == 0
+
+
+@pytest.mark.asyncio
+async def test_ranking_is_kept_for_the_next_request() -> None:
+    mysql = MockMySQLAdapter()
+    ctx = MockContext(mysql)
+    mysql.set_result("FROM clans c", [member(1, "alpha", 1000)])
+    first = await clans.get_clan_leaderboard(ctx, 0, 0, 1, 50)
+
+    mysql.set_result("FROM clans c", [member(2, "bravo", 1500)])
+
+    assert await clans.get_clan_leaderboard(ctx, 0, 0, 1, 50) == first
+    other_mode = await clans.get_clan_leaderboard(ctx, 1, 0, 1, 50)
+    assert isinstance(other_mode, list)
+    assert [entry.name for entry in other_mode] == ["bravo"]
