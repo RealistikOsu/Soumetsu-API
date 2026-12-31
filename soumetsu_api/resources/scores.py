@@ -688,7 +688,9 @@ class ScoresRepository:
         rows = await self._mysql.fetch_all(
             f"""SELECT {SCORE_COLUMNS}, {_PLAYER_COLUMNS}
                 FROM (
-                    SELECT s.id, ROW_NUMBER() OVER (PARTITION BY s.user_id ORDER BY {order}) AS place
+                    -- The index holds all of this, but on a big map MySQL would rather look each player up.
+                    SELECT /*+ JOIN_ORDER(s, u) INDEX(s map_board) */
+                           s.id, ROW_NUMBER() OVER (PARTITION BY s.user_id ORDER BY {order}) AS place
                     FROM scores_new s
                     INNER JOIN users u ON u.id = s.user_id
                     WHERE s.beatmap_md5 = :beatmap_md5 AND s.ruleset_id = :mode
