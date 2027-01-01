@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from dataclasses import dataclass
 from typing import override
 
@@ -26,12 +27,16 @@ from soumetsu_api.utilities import validation
 from soumetsu_api.utilities.images import validate_image_magic
 
 
+RENAME_COOLDOWN = 7 * 24 * 60 * 60
+
+
 class UserError(ServiceError):
     USER_NOT_FOUND = "user_not_found"
     USER_RESTRICTED = "user_restricted"
     FORBIDDEN = "forbidden"
     USERNAME_TAKEN = "username_taken"
     USERNAME_RESERVED = "username_reserved"
+    USERNAME_COOLDOWN = "username_cooldown"
     INVALID_CUSTOM_MODE = "invalid_custom_mode"
     INVALID_MODE = "invalid_mode"
     NO_DISCORD_LINKED = "no_discord_linked"
@@ -57,6 +62,7 @@ class UserError(ServiceError):
             case (
                 UserError.USERNAME_TAKEN
                 | UserError.USERNAME_RESERVED
+                | UserError.USERNAME_COOLDOWN
                 | UserError.DISCORD_ALREADY_LINKED
             ):
                 return status.HTTP_409_CONFLICT
@@ -502,6 +508,13 @@ async def change_username(
     user = await ctx.users.find_by_id(user_id)
     if not user:
         return UserError.USER_NOT_FOUND
+
+    if not privileges.is_donor(user.privileges):
+        return UserError.FORBIDDEN
+
+    renamed_at = await ctx.users.last_renamed_at(user_id)
+    if renamed_at is not None and time.time() - renamed_at < RENAME_COOLDOWN:
+        return UserError.USERNAME_COOLDOWN
 
     if await ctx.users.username_exists(new_username):
         if user.username.lower() != new_username.lower():

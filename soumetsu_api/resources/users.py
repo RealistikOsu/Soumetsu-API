@@ -124,6 +124,13 @@ class UserRepository:
         )
         return count > 0
 
+    async def last_renamed_at(self, user_id: int) -> int | None:
+        # Locked so that two requests at once can't both pass the wait.
+        return await self._mysql.fetch_val(
+            "SELECT MAX(replaced_at) FROM user_name_history WHERE user_id = :user_id FOR UPDATE",
+            {"user_id": user_id},
+        )
+
     async def create(
         self,
         username: str,
