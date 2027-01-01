@@ -8,7 +8,6 @@ from pydantic import computed_field
 
 from soumetsu_api.adapters.mysql import ImplementsMySQL
 from soumetsu_api.adapters.mysql import MySQLRow
-from soumetsu_api.constants import VARIANT_MODES
 from soumetsu_api.resources.ranked_play import stars_for
 from soumetsu_api.utilities import lazer
 from soumetsu_api.utilities.grades import stable_grade
@@ -196,10 +195,6 @@ class ScoreWithPlayer(ScoreData):
 
 class ScoreTopPlay(ScoreWithBeatmap):
     username: str
-
-
-class ScoreTopPlayWithMode(ScoreTopPlay):
-    custom_mode: int = 0
 
 
 class LazerScoreBeatmapData(BaseModel):
@@ -625,24 +620,6 @@ class ScoresRepository:
             {"limit": limit, "offset": offset},
         )
         return [ScoreTopPlay(**score_row_to_data(row, client)) for row in rows]
-
-    async def list_top_plays_all_modes(self) -> list[ScoreTopPlayWithMode]:
-        """The highest play of each client in every mode."""
-        selects = [
-            f"({_top_plays_select(mode, variant, client)} LIMIT 1)"
-            for client in (_STABLE, _LAZER)
-            for variant, modes in enumerate(VARIANT_MODES)
-            for mode in modes
-        ]
-        rows = await self._mysql.fetch_all(" UNION ALL ".join(selects), {})
-        plays = [
-            ScoreTopPlayWithMode(
-                **score_row_to_data(row)
-                | {"custom_mode": row["client"] * 3 + row["variant"]}
-            )
-            for row in rows
-        ]
-        return sorted(plays, key=lambda p: (-p.pp, p.custom_mode, p.play_mode))
 
     async def list_beatmap_scores(
         self,

@@ -1,6 +1,5 @@
 from soumetsu_api.resources.scores import ScoreData
 from soumetsu_api.resources.scores import ScoreTopPlay
-from soumetsu_api.resources.scores import ScoreTopPlayWithMode
 from soumetsu_api.resources.scores import ScoreWithBeatmap
 from soumetsu_api.services import scores
 from soumetsu_api.utilities.mods import Mod
@@ -39,11 +38,8 @@ def test_every_result_keeps_the_mod_list():
     plain = scores._score_to_result(ScoreData(**SCORE))
     with_beatmap = scores.score_with_beatmap_to_result(ScoreWithBeatmap(**SCORE, **BEATMAP))
     top = scores._top_play_to_result(ScoreTopPlay(**SCORE, **BEATMAP, username="u"))
-    top_mode = scores._top_play_with_mode_to_result(
-        ScoreTopPlayWithMode(**SCORE, **BEATMAP, username="u", custom_mode=1)
-    )
 
-    for result in (plain, with_beatmap, top, top_mode):
+    for result in (plain, with_beatmap, top):
         assert result.mods_json == EXPECTED
 
 
